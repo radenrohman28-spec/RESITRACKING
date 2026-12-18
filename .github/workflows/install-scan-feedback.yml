@@ -1,0 +1,68 @@
+name: Install scan recording fixes and scanner tones
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/install-scan-feedback.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency:
+  group: resitracking-cloud-deploy
+  cancel-in-progress: false
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download tested scan recording and audio build
+        env:
+          ARCHIVE_URL: 'https://storage.googleapis.com/chatnow-production-workspace/chat-artifacts/ywDcEaECbjY3t7Oi4zbNBgyAdQ23/01A288A9-3372-71CF-B415-2BC29ADF11EA/01A2893F-C2D1-75C2-BB7D-64C29209E937/resitracking.zip?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=1020368118318-compute%40developer.gserviceaccount.com%2F20261218%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Date=20261218T130722Z&X-Goog-Expires=3600&X-Goog-SignedHeaders=host&X-Goog-Signature=84a3e212de9b03a852a78671a27388045cea8db9ad73a02a986f9aa482b93c043533635dcec37f36a6db81e460f13551531d074d1200dcc7913982c20e0829d240d2e40495016f9bea24fff478646eb53c43ad65993c669721ff908ee44180c8626984d141506556c7b80261f1c19fa6c864e18612feb8aa997795d3c1f5d8f6d97fb6d0bd34cf215cf1225ee060921b06fc002486fbabe36c59e37494bd17e4c221fc857588a7908c6c7a1d8438b954d508e415c0a519f2b9275f94022c41af5113c2ac341a2928573899d7095087fcc29335819ec6c99e4df18a0c09f5ba662897691d715483d6739d48da35b898b50f48b614d93e07b6b1a796ea865f97b4'
+        run: |
+          set -eu
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 "$ARCHIVE_URL" -o "$RUNNER_TEMP/scan-feedback.zip"
+      - name: Verify all files and reject unrelated concurrent updates
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+          from hashlib import sha256
+          import os, subprocess
+          expected = {
+            'index.html': '0c4da71fc19704297400c6a51adfce17903531516e6082b34c3e3c3f994303ed',
+            'assets/index-BDzDw9WQ.js': '1345d21251196720444295ac5218e84f9906f27bb3b49a3b7f38553b2c2d5347',
+            'assets/index-BkF0zzgs.css': 'dc6e51c57c5049649ea2214768d8881db8d7bb0352d545a11267d0ebe91ccd90'
+          }
+          previous=subprocess.check_output(['git','hash-object','index.html'],text=True).strip()
+          if previous!='9193fe92efc53ad9164058d61b74bc9df7b733cc' and sha256(Path('index.html').read_bytes()).hexdigest()!=expected['index.html']:
+              raise SystemExit('Application changed since review; refusing to overwrite another update.')
+          with ZipFile(Path(os.environ['RUNNER_TEMP'])/'scan-feedback.zip') as z:
+              indices=[n for n in z.namelist() if PurePosixPath(n).name=='index.html']
+              if len(indices)!=1: raise SystemExit('Unexpected archive layout')
+              prefix=indices[0][:-len('index.html')]
+              files={name:z.read(prefix+name) for name in expected}
+              for name,data in files.items():
+                  if sha256(data).hexdigest()!=expected[name]: raise SystemExit('Checksum mismatch: '+name)
+              for name,data in files.items():
+                  p=Path(name);p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(data)
+                  print('Verified:',name,len(data),'bytes')
+          Path('.nojekyll').touch()
+          PY
+      - name: Commit scan recording fixes without deleting old assets or changing account data
+        run: |
+          set -eu
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- index.html assets/index-BDzDw9WQ.js assets/index-BkF0zzgs.css .nojekyll
+          if ! git diff --cached --quiet; then
+            git commit -m 'Record barcode scans immediately, retain rows during sync, and distinguish saved/duplicate sounds'
+            git push origin HEAD:main
+          fi
+          echo "Installed commit: $(git rev-parse HEAD)"
+      - name: Publish GitHub Pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/${{ github.repository }}/pages/builds" --jq '.status'
