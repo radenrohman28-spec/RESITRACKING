@@ -1,0 +1,88 @@
+name: Deploy ResiTracking Cloud v2
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency:
+  group: resitracking-cloud-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Verify Supabase public connection and anonymous access restriction
+        env:
+          PROJECT_URL: 'https://cmdbftchtxshiwqtmvxa.supabase.co'
+          PUBLIC_KEY: 'sb_publishable_eiN8V_-jC5uzO8N6tjXI-Q_NmhS26Qq'
+        run: |
+          set -eu
+          curl --fail --silent --show-error --retry 2 --max-time 30 -H "apikey: $PUBLIC_KEY" "$PROJECT_URL/auth/v1/settings" -o "$RUNNER_TEMP/auth-settings.json"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          data=json.loads((Path(os.environ['RUNNER_TEMP'])/'auth-settings.json').read_text())
+          print('Supabase Auth public endpoint reachable.')
+          print('Email sign-in available:', data.get('external',{}).get('email'))
+          print('Signups disabled:', data.get('disable_signup'))
+          PY
+          for table in resitracking_records resitracking_events; do
+            status=$(curl --silent --show-error --max-time 30 -o "$RUNNER_TEMP/anonymous-$table.json" -w '%{http_code}' -H "apikey: $PUBLIC_KEY" "$PROJECT_URL/rest/v1/$table?select=*&limit=1")
+            case "$status" in
+              401|403) echo "Anonymous access blocked: $table ($status)" ;;
+              *) echo "Unexpected anonymous table response: $table ($status)"; cat "$RUNNER_TEMP/anonymous-$table.json"; exit 1 ;;
+            esac
+          done
+      - name: Download the tested application build
+        env:
+          ARCHIVE_URL: 'https://storage.googleapis.com/chatnow-production-workspace/chat-artifacts/ywDcEaECbjY3t7Oi4zbNBgyAdQ23/01A288A9-3372-71CF-B415-2BC29ADF11EA/01A288D1-730D-7B41-90B5-40D235CDDD7D/resitracking.zip?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=1020368118318-compute%40developer.gserviceaccount.com%2F20261218%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Date=20261218T110954Z&X-Goog-Expires=3600&X-Goog-SignedHeaders=host&X-Goog-Signature=71df4e43aa40b6230e56f0f53054370345e6792a9c92da5a14735364f07bef966f09f8beebca344d119783a283a1360055f9f296d313d0e2d869f6df496dfe7eefda7ff7be0bf2964e107d5824bdf634d03d9b1201eff1df4c091342184ea07582da4f6086c282e93b7175dfb49700aa95733d73bcb0fa83d5415a55613671bdb031d1b95c378a5af93e7156a849658a743350fbfd3ba5d0a1fa06de0636e1492edf820d507140e6a70c96462e98a82704bba156c7ae052557a43b936d3908bbfee3692d54f4665cf34d9af0f9adc1ce5dc0a7b85916c229dd4513ddc8f0464f6cf8ff3d09bfedec0ffd4009b3f92be221c3389fc7b1c30fe43409543034615b'
+        run: |
+          set -eu
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 "$ARCHIVE_URL" -o "$RUNNER_TEMP/resitracking-cloud.zip"
+      - name: Verify every build file and preserve unrelated repository files
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+          from hashlib import sha256
+          import os
+          expected={
+            'index.html':'edb2f958f966ab3e61a422097472eb4676262e849de3c8f5f8a935a1241f156e',
+            'assets/index-BinILc8z.js':'6de35bdd76dad892acf5970136b2583a4213989b0546310e33d685fad0a84d4d',
+            'assets/index-ii-vSpiM.css':'3bb505d57e12ab97d109f8c6602611b3bc1e259af5dc212965b46fef31171740'
+          }
+          old_index='1326c9a5a7877daffc850ead8a764bf6f9fc94db13e9e70ca5f7be09137044f3'
+          current=Path('index.html')
+          if current.exists() and sha256(current.read_bytes()).hexdigest() not in (old_index,expected['index.html']):
+              raise SystemExit('index.html changed unexpectedly; refusing to overwrite it.')
+          with ZipFile(Path(os.environ['RUNNER_TEMP'])/'resitracking-cloud.zip') as archive:
+              candidates=[n for n in archive.namelist() if PurePosixPath(n).name=='index.html']
+              if len(candidates)!=1: raise SystemExit('Unexpected archive layout')
+              prefix=candidates[0][:-len('index.html')]
+              files={name:archive.read(prefix+name) for name in expected}
+              for name,data in files.items():
+                  if sha256(data).hexdigest()!=expected[name]: raise SystemExit('Checksum mismatch: '+name)
+              for name,data in files.items():
+                  path=Path(name)
+                  path.parent.mkdir(parents=True,exist_ok=True)
+                  path.write_bytes(data)
+                  print('Verified:',name,len(data),'bytes')
+          PY
+      - name: Commit only the new cloud build
+        run: |
+          set -eu
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- index.html assets/index-BinILc8z.js assets/index-ii-vSpiM.css
+          if ! git diff --cached --quiet; then
+            git commit -m 'Enable ResiTracking Cloud v2: login, cross-phone sync, safe migration and conflict checks'
+            git push origin HEAD:main
+          fi
+      - name: Request GitHub Pages publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/${{ github.repository }}/pages/builds" --jq '.status'
