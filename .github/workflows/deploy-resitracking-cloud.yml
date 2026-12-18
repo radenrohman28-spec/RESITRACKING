@@ -17,7 +17,7 @@ jobs:
           ref: main
       - name: Verify Supabase public connection and anonymous access restriction
         env:
-          PROJECT_URL: 'https://cmdbftchtxshiwqtmvxa.supabase.co'
+          PROJECT_URL: 'https://cmdbtfchtxshiwqtmvxa.supabase.co'
           PUBLIC_KEY: 'sb_publishable_eiN8V_-jC5uzO8N6tjXI-Q_NmhS26Qq'
         run: |
           set -eu
@@ -39,7 +39,7 @@ jobs:
           done
       - name: Download the tested application build
         env:
-          ARCHIVE_URL: 'https://storage.googleapis.com/chatnow-production-workspace/chat-artifacts/ywDcEaECbjY3t7Oi4zbNBgyAdQ23/01A288A9-3372-71CF-B415-2BC29ADF11EA/01A288D1-730D-7B41-90B5-40D235CDDD7D/resitracking.zip?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=1020368118318-compute%40developer.gserviceaccount.com%2F20261218%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Date=20261218T110954Z&X-Goog-Expires=3600&X-Goog-SignedHeaders=host&X-Goog-Signature=71df4e43aa40b6230e56f0f53054370345e6792a9c92da5a14735364f07bef966f09f8beebca344d119783a283a1360055f9f296d313d0e2d869f6df496dfe7eefda7ff7be0bf2964e107d5824bdf634d03d9b1201eff1df4c091342184ea07582da4f6086c282e93b7175dfb49700aa95733d73bcb0fa83d5415a55613671bdb031d1b95c378a5af93e7156a849658a743350fbfd3ba5d0a1fa06de0636e1492edf820d507140e6a70c96462e98a82704bba156c7ae052557a43b936d3908bbfee3692d54f4665cf34d9af0f9adc1ce5dc0a7b85916c229dd4513ddc8f0464f6cf8ff3d09bfedec0ffd4009b3f92be221c3389fc7b1c30fe43409543034615b'
+          ARCHIVE_URL: 'https://storage.googleapis.com/chatnow-production-workspace/chat-artifacts/ywDcEaECbjY3t7Oi4zbNBgyAdQ23/01A288A9-3372-71CF-B415-2BC29ADF11EA/01A288D1-730D-7B41-90B5-40D235CDDD7D/resitracking.zip?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=1020368118318-compute%40developer.gserviceaccount.com%2F20261218%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Date=20261218T120250Z&X-Goog-Expires=3600&X-Goog-SignedHeaders=host&X-Goog-Signature=8472f92845cc7d17ca0b4baa0f3649d36a37f9914bbf0a92d8d8a43151ab5677b3b074b620983af5b3be2247b3b8a8238b94c0e540a18bf4fff7a77003f17bb6dbb90eddd014eab92798b6945d8c559fd1a8394c1f172bc5f430ed93ee065153157fbe36c8e8266891f4828cf3ceb251c676ce13a299e4848b980061d90ee3ff5eac04f1c9e6640f6ac748999594a0fa3af6e2ab83986749f3082e23e9f037305fcfffc44345fef9bef596e1ee0d9c5bbdfc76425f3da40f48cf9b8ced268ebd1b9b86bf3ee08ea37808482809b661ba29ba5d79dc29f3389f697497c84959663cb3280a90ffb038180f923f30abbff2f22006d5350a4e2937451fb2a85125b6'
         run: |
           set -eu
           curl --fail --silent --show-error --location --retry 2 --max-time 120 "$ARCHIVE_URL" -o "$RUNNER_TEMP/resitracking-cloud.zip"
@@ -51,8 +51,8 @@ jobs:
           from hashlib import sha256
           import os
           expected={
-            'index.html':'edb2f958f966ab3e61a422097472eb4676262e849de3c8f5f8a935a1241f156e',
-            'assets/index-BinILc8z.js':'6de35bdd76dad892acf5970136b2583a4213989b0546310e33d685fad0a84d4d',
+            'index.html':'97b5503eb544dea263ad833641b90612a6af554063b5bdebe50fe48c1828a2ab',
+            'assets/index-Ch44MMVy.js':'9dcc2afa424ac5d777419de817a3270ce611946c879ba046c5d7dc66886ffd10',
             'assets/index-ii-vSpiM.css':'3bb505d57e12ab97d109f8c6602611b3bc1e259af5dc212965b46fef31171740'
           }
           old_index='1326c9a5a7877daffc850ead8a764bf6f9fc94db13e9e70ca5f7be09137044f3'
@@ -77,7 +77,7 @@ jobs:
           set -eu
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -- index.html assets/index-BinILc8z.js assets/index-ii-vSpiM.css
+          git add -- index.html assets/index-Ch44MMVy.js assets/index-ii-vSpiM.css
           if ! git diff --cached --quiet; then
             git commit -m 'Enable ResiTracking Cloud v2: login, cross-phone sync, safe migration and conflict checks'
             git push origin HEAD:main
