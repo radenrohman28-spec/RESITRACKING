@@ -1,0 +1,64 @@
+name: Install verified ResiTracking v3
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency:
+  group: resitracking-cloud-deploy
+  cancel-in-progress: false
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download the tested v3 build (one-time signed delivery)
+        env:
+          ARCHIVE_URL: 'https://storage.googleapis.com/chatnow-production-workspace/chat-artifacts/ywDcEaECbjY3t7Oi4zbNBgyAdQ23/01A288A9-3372-71CF-B415-2BC29ADF11EA/01A28911-0FA1-725F-B81C-BA24356C4970/resitracking.zip?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=1020368118318-compute%40developer.gserviceaccount.com%2F20261218%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Date=20261218T121716Z&X-Goog-Expires=3600&X-Goog-SignedHeaders=host&X-Goog-Signature=1e6d65c3bd232d29007a9cc843b13fc73023794c78e2c4f0c697b7e8e728b078400736382182c564aeea5af06101391a8319562ca30cb6d4cf2cac1f77c7f429ce1695642196a43ec0fc7813961c4d324a3c51a474ac6914519b4700cee965919e5e9f0b57cb67c7d45c8530df379c01a95b0b5a393fc03cd18e7d4090bffaff11b69b22fee03def9da8505e6f3eddc4132dcc6a8d28cfc85c284ec19080bcd263acf95b1f188e3e36db6adc53d9c90932c45477b547cb0d085d4e0363690c12a32ac8b526fbd21dd96be6a154c351751a09f0e0cc5226e1b5710cf6f02e5507904ec64d1979daaa8432f8a80e549e58dc850384466c8cd716ea7885315158c3'
+        run: |
+          set -eu
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 "$ARCHIVE_URL" -o "$RUNNER_TEMP/resitracking-v3.zip"
+      - name: Verify every file and preserve unrelated repository files
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+          from hashlib import sha256
+          import os, subprocess
+          expected = {
+            'index.html': '8da0a0eebb643626ec67fe5f665069d10714ca7d6c510d316f32b59f9c712c2a',
+            'assets/index-D6-gR7il.js': 'e2dbaf158c39fd4d06bbbf6d4b9f1a4a12786311d987e0f6f932e6ab2bd7467f',
+            'assets/index-CfZ9nQko.css': 'e9a551687ca6c116cfc0cae97b83329e23695d6f17bde28b6044cae70839277e'
+          }
+          existing = subprocess.check_output(['git','hash-object','index.html'], text=True).strip()
+          if existing != '93da49bd5f1b9108636580398645ee93095a1d2f' and sha256(Path('index.html').read_bytes()).hexdigest() != expected['index.html']:
+              raise SystemExit('index.html changed since review; refusing to overwrite it.')
+          with ZipFile(Path(os.environ['RUNNER_TEMP'])/'resitracking-v3.zip') as z:
+              entries=[n for n in z.namelist() if PurePosixPath(n).name=='index.html']
+              if len(entries)!=1: raise SystemExit('Unexpected archive layout')
+              prefix=entries[0][:-len('index.html')]
+              files={name:z.read(prefix+name) for name in expected}
+              for name,data in files.items():
+                  if sha256(data).hexdigest()!=expected[name]: raise SystemExit('Checksum mismatch: '+name)
+              for name,data in files.items():
+                  p=Path(name);p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(data)
+                  print('Verified:',name,len(data),'bytes')
+          Path('.nojekyll').touch()
+          PY
+      - name: Commit the verified application without changing Supabase or existing data
+        run: |
+          set -eu
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- index.html assets/index-D6-gR7il.js assets/index-CfZ9nQko.css .nojekyll
+          if ! git diff --cached --quiet; then
+            git commit -m 'Add cancellation and received-return scanning with independent Excel shipment matching'
+            git push origin HEAD:main
+          fi
+      - name: Request GitHub Pages publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/${{ github.repository }}/pages/builds" --jq '.status'
