@@ -1,0 +1,57 @@
+name: Upload existing ResiTracking files
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/upload-resitracking.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: upload-resitracking
+  cancel-in-progress: false
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download and verify the existing website archive
+        env:
+          ARCHIVE_URL: 'https://storage.googleapis.com/chatnow-production-workspace/chat-artifacts/ywDcEaECbjY3t7Oi4zbNBgyAdQ23/01A288A9-3372-71CF-B415-2BC29ADF11EA/01A288AF-8C15-77C7-A174-903DAFDCFCDE/resitracking.zip?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=1020368118318-compute%40developer.gserviceaccount.com%2F20261218%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Date=20261218T102937Z&X-Goog-Expires=3600&X-Goog-SignedHeaders=host&X-Goog-Signature=98c53818ed10b0a4c6aed5bdabb7c10afed65a93346b7ef0e4205b7e1c7a95bb4929ebb834c6ad4b04f7198543e67f117aa3e22072d956d0da57954182e2e25b423b0d26f7970a52de5401c96b5e8b9cd35da4842a563a27011854fb934ec97250f57cdcdd1639149dc09041bbf38d09fc77e519b6a2f667942f5b88b7439e001bed97f7778440069a58946379ba4ec85ae368cc9118319fc1b5a2a06fd3e9335ca8e37f98f081f09aa32b58814810b788caf87a915b0d56cec9f8e3f9627e1afb99c42ad5648e1082ab0293c75e48b07a87bd1bb2e5971e4a84216ccc8af84699add33e7364c75f9ffa2d51784b2cbda596e7fad58c6fbb8ee04d2750d2dc32'
+        run: |
+          set -eu
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 "$ARCHIVE_URL" -o "$RUNNER_TEMP/resitracking.zip"
+          echo 'b3c4c8236e5e66e0d9c5030d3dbd93855e8d8fe9ee88d10b018d05d4167ae19b  '"$RUNNER_TEMP/resitracking.zip" | sha256sum --check
+      - name: Place index.html and assets at repository root
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from zipfile import ZipFile
+          files = ['index.html', 'assets/index-BB_ASUSx.css', 'assets/index-BsxiyLmk.js']
+          with ZipFile(Path(os.environ['RUNNER_TEMP']) / 'resitracking.zip') as archive:
+              payloads = {name: archive.read('resitracking/' + name) for name in files}
+              for name, data in payloads.items():
+                  destination = Path(name)
+                  if destination.exists() and destination.read_bytes() != data:
+                      raise SystemExit('Refusing to overwrite an unexpected existing file: ' + name)
+              for name, data in payloads.items():
+                  destination = Path(name)
+                  destination.parent.mkdir(parents=True, exist_ok=True)
+                  destination.write_bytes(data)
+                  print('Ready:', name, len(data), 'bytes')
+          PY
+      - name: Save the uploaded application files
+        run: |
+          set -eu
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- index.html assets/index-BB_ASUSx.css assets/index-BsxiyLmk.js
+          if git diff --cached --quiet; then
+            echo 'Application files are already uploaded.'
+          else
+            git commit -m 'Upload ResiTracking index.html and assets from the existing download'
+            git push origin HEAD:main
+          fi
