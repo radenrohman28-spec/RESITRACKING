@@ -1,0 +1,77 @@
+name: Install ResiTrack 4.4.1 JNT to TikTok shop rule
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/install-jnt-v441.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency:
+  group: resitracking-cloud-deploy
+  cancel-in-progress: false
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download tested shop-routing patch
+        env:
+          ARCHIVE_URL: 'https://storage.googleapis.com/chatnow-production-workspace/chat-artifacts/ywDcEaECbjY3t7Oi4zbNBgyAdQ23/01A288A9-3372-71CF-B415-2BC29ADF11EA/01A28DD8-8FC5-7B09-B500-964A4FDF0996/resitracking.zip?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=1020368118318-compute%40developer.gserviceaccount.com%2F20261219%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Date=20261219T103129Z&X-Goog-Expires=3600&X-Goog-SignedHeaders=host&X-Goog-Signature=5693c1334eb4d05fb92de95b6e7b8add66657bf5ff037926207dd9df81a27454af2543b0b310ccf8a0da7ec92197a1d6e7d613b09ab3b26c53c555d9ad30c5f677e315fdf7c22aabd5f3f259856a7eb36678d7891ad8ff54317deb3c8fbc11697d042887a162d02892e3f5f4955cb1f37cd04b7f09d1ba0b878241bba0ea98e4b90c3c7d320d2b84ab14f264053fddef88cb4f1938ba645922f29566a5b634c1d0b9aee3c0b8e095f85fabab851e5b194ba1e35f9559440053d3b4c48c66c4c4947668ffa5f93b42a9579c57b597a87e14aa3bda3d848a0cb7c88b6e292dfdb06f4b2f129c1e119fba13d210431ee37a20222a2fe9ceba737952b27640dcbc20'
+        run: |
+          set -eu
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 "$ARCHIVE_URL" -o "$RUNNER_TEMP/jnt-v441.zip"
+      - name: Verify old application and pinned patch manifest
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+          from hashlib import sha256
+          import os,json,subprocess
+          expected_manifest='fd108ca1ff5f6e4dd88ed145f6529f3abeab9b79118aa3d542ed649a42f3ed28'
+          expected_entry='dcdd2f112970e5a03060b6f187fe790298550338b8fbfed94d017d152034df91'
+          previous=subprocess.check_output(['git','hash-object','index.html'],text=True).strip()
+          if previous!='195d466b4c2adf19c3eb07033dd3d5a42a4e8f9a' and sha256(Path('index.html').read_bytes()).hexdigest()!=expected_entry:
+              raise SystemExit('Application changed since review; refusing to overwrite another update.')
+          with ZipFile(Path(os.environ['RUNNER_TEMP'])/'jnt-v441.zip') as z:
+              manifests=[n for n in z.namelist() if PurePosixPath(n).name=='patch-441-manifest.json']
+              if len(manifests)!=1: raise SystemExit('Unexpected archive layout')
+              raw=z.read(manifests[0])
+              if sha256(raw).hexdigest()!=expected_manifest: raise SystemExit('Manifest mismatch')
+              manifest=json.loads(raw)
+              if manifest.get('version')!='4.4.1' or len(manifest.get('files',{}))!=10: raise SystemExit('Unexpected patch contents')
+              prefix=manifests[0][:-len('patch-441-manifest.json')]
+              files={}
+              for name,digest in manifest['files'].items():
+                  p=PurePosixPath(name)
+                  if p.is_absolute() or '..' in p.parts or not p.parts: raise SystemExit('Unsafe path')
+                  if name not in ['index.html','JNT-TIKTOK-V4.4.1.md'] and p.parts[0] not in ['assets','app-source','verification']: raise SystemExit('Unexpected path')
+                  data=z.read(prefix+name)
+                  if sha256(data).hexdigest()!=digest: raise SystemExit('Checksum mismatch: '+name)
+                  files[name]=data
+              if sha256(files['index.html']).hexdigest()!=expected_entry: raise SystemExit('Entry mismatch')
+              files['patch-441-manifest.json']=raw
+              for name,data in files.items():
+                  p=Path(name);p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(data)
+                  print('Verified:',name,len(data),'bytes')
+          Path('.nojekyll').touch()
+          Path(os.environ['RUNNER_TEMP'],'jnt-v441-paths').write_text('\n'.join([*files,'.nojekyll'])+'\n')
+          PY
+      - name: Install routing patch without changing database or backend
+        run: |
+          set -eu
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add --pathspec-from-file="$RUNNER_TEMP/jnt-v441-paths"
+          if ! git diff --cached --quiet; then
+            git commit -m 'Install 4.4.1 JNT/JY/JX to TikTok owner rule with preserved corrections and no duplicate counts'
+            git push origin HEAD:main
+          fi
+          echo "Installed commit: $(git rev-parse HEAD)"
+      - name: Request Pages publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/${{ github.repository }}/pages/builds" --jq '.status'
