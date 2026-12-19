@@ -1,0 +1,68 @@
+name: Install ResiTrack v4.2 camera and prefix routing
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/install-scan-v42.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency:
+  group: resitracking-cloud-deploy
+  cancel-in-progress: false
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download tested scanner build
+        env:
+          ARCHIVE_URL: 'https://storage.googleapis.com/chatnow-production-workspace/chat-artifacts/ywDcEaECbjY3t7Oi4zbNBgyAdQ23/01A288A9-3372-71CF-B415-2BC29ADF11EA/01A28BC7-B064-7F4A-B96D-353C463EC9F1/resitracking.zip?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=1020368118318-compute%40developer.gserviceaccount.com%2F20261219%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Date=20261219T005505Z&X-Goog-Expires=3600&X-Goog-SignedHeaders=host&X-Goog-Signature=0eaa31656eebc6b62bc9b59115208fd753765368654726f5f8273a05c52862c81aef9480ed37427aa13f4b3ecc7f6513443cc7e3f8a7f45087d7ab9a07dd6f3fcb1a5dc8e3f8ebc84b4557b5b7dc0846bb847600e1410d51371e3338cc58e1be8f474c0a288eb17cf3e7b618202d61e695c16df1df6bae978944c0b2be8b99c87e2d51039df023246574f3f8daecf32217b4b0a36fbfc580c7d207451f79c041e57cbaf4f288e3dea4ff5a48ec78c2767dd5d7be430b70f28edf02dc8091d03481820fdf29b3daf9ef4fce9a330c69b16a2268289da4800ef9bfb5bcfbcd2b8d4ced21a088d667946be9d4698b83964f181cbf40e06a5ff955f70c31dc856a9f'
+        run: |
+          set -eu
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 "$ARCHIVE_URL" -o "$RUNNER_TEMP/scan-v42.zip"
+      - name: Verify reviewed version and build hashes
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+          from hashlib import sha256
+          import os, subprocess
+          expected = {
+            'index.html': '5d69e8887224fa4a02c3d2ad6720dfe778f725449b81e1644f672d6a456e9daf',
+            'assets/index-nPeb8W88.js': '62bdaa9457476dcdeccff1341e8feb9383f424571c2c4b0ed6bdeb427ccdc6ab',
+            'assets/index-suwj4y2d.css': 'c922926c8b09a2e319d6c535a924be59b5ab6a739e3b9268f7654550c3dcc377'
+          }
+          previous = subprocess.check_output(['git','hash-object','index.html'],text=True).strip()
+          if previous != '80de05337ba56c0977a0aab9ea3113392b455365' and sha256(Path('index.html').read_bytes()).hexdigest() != expected['index.html']:
+              raise SystemExit('Application changed after review; refusing to overwrite another update.')
+          with ZipFile(Path(os.environ['RUNNER_TEMP'])/'scan-v42.zip') as z:
+              indices=[n for n in z.namelist() if PurePosixPath(n).name=='index.html']
+              if len(indices)!=1: raise SystemExit('Unexpected archive layout')
+              prefix=indices[0][:-len('index.html')]
+              files={name:z.read(prefix+name) for name in expected}
+              for name,data in files.items():
+                  if sha256(data).hexdigest()!=expected[name]: raise SystemExit('Checksum mismatch: '+name)
+              for name,data in files.items():
+                  p=Path(name);p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(data)
+                  print('Verified:',name,len(data),'bytes')
+          Path('.nojekyll').touch()
+          PY
+      - name: Install without deleting old assets or changing user data
+        run: |
+          set -eu
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- index.html assets/index-nPeb8W88.js assets/index-suwj4y2d.css .nojekyll
+          if ! git diff --cached --quiet; then
+            git commit -m 'Install v4.2 reference camera, automatic shop prefix attribution, and safe corrections'
+            git push origin HEAD:main
+          fi
+          echo "Installed commit: $(git rev-parse HEAD)"
+      - name: Publish GitHub Pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/${{ github.repository }}/pages/builds" --jq '.status'
