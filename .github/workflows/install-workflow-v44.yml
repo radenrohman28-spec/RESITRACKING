@@ -1,0 +1,77 @@
+name: Install ResiTrack v4.4 operational workflow
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/install-workflow-v44.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency:
+  group: resitracking-cloud-deploy
+  cancel-in-progress: false
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download tested workflow release and optional backend source
+        env:
+          ARCHIVE_URL: 'https://storage.googleapis.com/chatnow-production-workspace/chat-artifacts/ywDcEaECbjY3t7Oi4zbNBgyAdQ23/01A288A9-3372-71CF-B415-2BC29ADF11EA/01A28D91-E258-7A63-8F6D-6D0622F2D677/resitracking.zip?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=1020368118318-compute%40developer.gserviceaccount.com%2F20261219%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Date=20261219T091842Z&X-Goog-Expires=3600&X-Goog-SignedHeaders=host&X-Goog-Signature=04aafc25d269b2b81ae7bbaeb2fa91a7b86d96274035100cd1e756f6e11ca667e739430ff833fc56abcc39ba373d10b84e0ca1516348481eb43a5a92164b3429b91117c10b08afb524cb856fbf5809157a709b56f299cc19444cb9b8f2070a8bbb53d32929d738350b1c05ad85eeccd9de6b7f59cba6c02a55d6f92c9a34a4aceb9a0dd585a04a6729d97bbacda969f94ed4c799721436d5c4be435e6d1a6474ce7168799208b9ee6cce649ac4b6913c8e3d38f1d4514f7021398cfa332e518d0eae36edf808cb3c97ec564d56a1e89db2a3c3a39c20e8222e1ac3dcd5ceacf9fd751c8f838cee352f579b24992c32c31f013ddef64cb98420ea00bbdf28bdf9'
+        run: |
+          set -eu
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 "$ARCHIVE_URL" -o "$RUNNER_TEMP/workflow-v44.zip"
+      - name: Verify pinned release manifest and reject unrelated application changes
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+          from hashlib import sha256
+          import os, json, subprocess
+          expected_manifest='493d9e9fd33c45a250af4892ed8181d7c6621132f54cb277e356aaf414e788b3'
+          expected_entry='3a72df5c0b5f7bcf287b35a1c66d17a9978f8657109c7a137747bbcbd2b9102a'
+          previous=subprocess.check_output(['git','hash-object','index.html'],text=True).strip()
+          if previous!='c8dfeb67e892980802cb7034da8b4b83cba3894a' and sha256(Path('index.html').read_bytes()).hexdigest()!=expected_entry:
+              raise SystemExit('Application changed since review; refusing to overwrite another update.')
+          with ZipFile(Path(os.environ['RUNNER_TEMP'])/'workflow-v44.zip') as z:
+              manifests=[n for n in z.namelist() if PurePosixPath(n).name=='release-manifest.json']
+              if len(manifests)!=1: raise SystemExit('Unexpected archive layout')
+              raw=z.read(manifests[0])
+              if sha256(raw).hexdigest()!=expected_manifest: raise SystemExit('Release manifest checksum mismatch')
+              manifest=json.loads(raw)
+              if manifest.get('version')!='4.4' or len(manifest.get('files',{}))!=38: raise SystemExit('Unexpected release contents')
+              prefix=manifests[0][:-len('release-manifest.json')]
+              files={}
+              for name,digest in manifest['files'].items():
+                  path=PurePosixPath(name)
+                  if path.is_absolute() or '..' in path.parts or not path.parts: raise SystemExit('Unsafe path')
+                  if name not in ['index.html','ACTIVATE-BINDERBYTE.md','WORKFLOW-V4.4.md'] and path.parts[0] not in ['assets','app-source','supabase','verification']: raise SystemExit('Unexpected path: '+name)
+                  data=z.read(prefix+name)
+                  if sha256(data).hexdigest()!=digest: raise SystemExit('Checksum mismatch: '+name)
+                  files[name]=data
+              if sha256(files['index.html']).hexdigest()!=expected_entry: raise SystemExit('Entry mismatch')
+              files['release-manifest.json']=raw
+              for name,data in files.items():
+                  p=Path(name);p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(data)
+                  print('Verified:',name,len(data),'bytes')
+          Path('.nojekyll').touch()
+          Path(os.environ['RUNNER_TEMP'],'workflow-v44-paths').write_text('\n'.join([*files,'.nojekyll'])+'\n')
+          PY
+      - name: Install web release and source only; do not deploy backend or execute SQL
+        run: |
+          set -eu
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add --pathspec-from-file="$RUNNER_TEMP/workflow-v44-paths"
+          if ! git diff --cached --quiet; then
+            git commit -m 'Install v4.4 daily intake workflow, mass pickup approvals, linked returns, CSV and optional backend source'
+            git push origin HEAD:main
+          fi
+          echo "Installed commit: $(git rev-parse HEAD)"
+      - name: Request Pages publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/${{ github.repository }}/pages/builds" --jq '.status'
