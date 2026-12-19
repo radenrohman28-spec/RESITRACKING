@@ -1,0 +1,68 @@
+name: Install ResiTrack ERP 4.1 reference screens
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/install-reference-v41.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency:
+  group: resitracking-cloud-deploy
+  cancel-in-progress: false
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download tested reference-screen build
+        env:
+          ARCHIVE_URL: 'https://storage.googleapis.com/chatnow-production-workspace/chat-artifacts/ywDcEaECbjY3t7Oi4zbNBgyAdQ23/01A288A9-3372-71CF-B415-2BC29ADF11EA/01A28BB0-5000-7A9C-9CA9-C17DF26818F5/resitracking.zip?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=1020368118318-compute%40developer.gserviceaccount.com%2F20261219%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Date=20261219T003114Z&X-Goog-Expires=3600&X-Goog-SignedHeaders=host&X-Goog-Signature=1cfa8a1bbcd8f27fc3e0cc9663dde0d9d13e9854862ff65e78d9c27d9b028eddb4bc053a7064933cbeefd9c02b66149acff89da4895a5b94aa0eba7fae6c59a64f552bfa61a0407620147b215d3dfe072c899c293a09a0140abaf4f7b4a3996fd1bcbb3b8aeb0e22d5df54c0b51445a1b352292b96f3c6fde372180bcd0e343ca361a154104704a9d246028dc184f53c6cb2db42e3d4d3de84af61521d4e7d7874b10bd11b32699f2c32ed29b61602df8e6a41f0dfdaf7ef592971203df66f363d430bb2dfcfda3478bdbe54cd0a3ffad0212381015af22751b31c6f3c233e562e90f652033cf13933135ca50112915057f599be91327e5e89ec4a7627ddb749'
+        run: |
+          set -eu
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 "$ARCHIVE_URL" -o "$RUNNER_TEMP/reference-v41.zip"
+      - name: Verify every build file and protect newer application changes
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+          from hashlib import sha256
+          import os, subprocess
+          expected = {
+            'index.html': '444d0931aae2830a856ff91a91e33f9ae871d2520373bb3ff82eb7397fb9065c',
+            'assets/index-BnptVE7e.js': '1e2aec22332802962882e9c45badf54cab78e2f90de4c60163d7ef0c51073aba',
+            'assets/index-_bJuoKm-.css': '23835975e19a05647ef721b6fbf7e35d120fb9ffc558aee1c250463d70284a84'
+          }
+          previous = subprocess.check_output(['git','hash-object','index.html'],text=True).strip()
+          if previous != 'd1f1f940d3af19f7b4e2cf4d85d9293a4300b416' and sha256(Path('index.html').read_bytes()).hexdigest() != expected['index.html']:
+              raise SystemExit('Application changed since review; refusing to overwrite another update.')
+          with ZipFile(Path(os.environ['RUNNER_TEMP'])/'reference-v41.zip') as z:
+              indices = [n for n in z.namelist() if PurePosixPath(n).name == 'index.html']
+              if len(indices) != 1: raise SystemExit('Unexpected archive layout')
+              prefix = indices[0][:-len('index.html')]
+              files = {name:z.read(prefix+name) for name in expected}
+              for name,data in files.items():
+                  if sha256(data).hexdigest() != expected[name]: raise SystemExit('Checksum mismatch: '+name)
+              for name,data in files.items():
+                  p=Path(name);p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(data)
+                  print('Verified:',name,len(data),'bytes')
+          Path('.nojekyll').touch()
+          PY
+      - name: Save the application without deleting data or previous assets
+        run: |
+          set -eu
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- index.html assets/index-BnptVE7e.js assets/index-_bJuoKm-.css .nojekyll
+          if ! git diff --cached --quiet; then
+            git commit -m 'Install ERP 4.1 package filters and CSV, physical-return reconciliation, and phase roadmap PRD'
+            git push origin HEAD:main
+          fi
+          echo "Installed commit: $(git rev-parse HEAD)"
+      - name: Request Pages publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/${{ github.repository }}/pages/builds" --jq '.status'
