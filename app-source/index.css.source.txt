@@ -1,0 +1,17 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap');
+@import 'tailwindcss';
+/* LOOK: Sesuai referensi pengguna: layar kerja paket mobile 448px, latar abu dingin dan putih, header oranye-merah, kartu dua kolom; Manrope/DM Sans; menu bawah tujuh bagian. Sebelumnya: Petugas paket, scan resi secepatnya; tanah abu dingin agar data terbaca; biru tinta pemindai dan aksen hijau/amber status; Manrope + DM Sans; panel scan lapang sebagai fokus. */
+@theme {
+ --color-ground: #f6f8fc;
+ --color-ink: #15233b;
+ --color-brand: #ff7412;
+ --font-display: 'Manrope', sans-serif;
+ --font-text: 'DM Sans', sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: #ffffff; color: var(--color-ink); font-family: var(--font-text); overflow-wrap: break-word; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid #fb923c; outline-offset: 3px; }
+#camera-reader { border: 0 !important; }
+#camera-reader video { width: 100% !important; height: 100% !important; object-fit: cover; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

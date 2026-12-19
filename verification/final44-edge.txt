@@ -1,0 +1,4 @@
+PASS backend health without billable request, disabled/other-owner denial, mandatory Auth, exact CORS origin and ten-waybill request cap
+PASS fixed HTTPS destination, same-user DB requests/writes, protected provider key, atomic-quota RPC honored, uncertain courier and provider errors never change status
+PASS revalidation after provider call protects concurrent physical receipts and superseded originals; SQL source has owner scope, RLS, atomic six-hour gate and conservative daily cap
+Edge HTTP behavior tested with mocked Auth/database/provider only. No Postgres execution, real migration, deployment, real Binderbyte key, or paid API call occurred.

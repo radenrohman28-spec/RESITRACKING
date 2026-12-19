@@ -1,0 +1,22 @@
+PASS login, first cloud write and preservation of old device data
+PASS two-phone download and optimistic conflict detection without overwriting another phone
+PASS persistent offline queue, reload and retry
+PASS interrupted record/event write retries idempotently
+PASS additive migration and original history time retained in event source
+PASS multi-page loading beyond Supabase default row limit
+PASS cache isolation and per-user request filters
+PASS session refresh path
+All mock-server tests passed. Live Supabase authentication/RLS and two physical devices still require user verification.
+PASS physical return accepted without shipment; later Excel links same code without reverting status or receipt timestamp
+PASS Excel-before-return and cancellation-before-Excel preserve their independent facts
+PASS concurrent shipment import and physical-return creation on two phone simulations merge without lost facts
+PASS note edits, backup round trip, legacy schema constraints and cancellation/received separation
+PASS CSV quoted fields, leading zeros, column detection, duplicates and scientific-notation rejection
+PASS v3 receipt retries are idempotent; all lifecycle integration tests passed
+PASS Scan Resi-only daily total; warehouse/pickup/cancel/return excluded; pending/ready cancellations; checked bulk and single pickup; carry-over across dates
+PASS old/imported pending resi can be explicitly scanned once per day without duplicating record or resetting prior facts
+PASS changed-resi return linking keeps old history, no double active package, invalid/reused pairs rejected, early physical receipt kept, and late original import matches
+PASS second-device, backup and source-time roundtrip keep pair/receipt facts; conflicting concurrent mappings go to review rather than destructive replacement
+PASS CSV old/new columns, mode routing, preview validation, per-row invalid/duplicate outcomes, full leading-zero text and scientific-notation rejection
+PASS conservative Binderbyte mapping, intake/ready not tracked, outbound delivered→return, no courier event fakes warehouse receipt or reopens physical returns, cooldown and safe metadata parsing
+v4.4 workflow tests passed. Real SQL/Edge deployment, live Binderbyte/quota, physical phones and real two-phone concurrency remain unverified.
