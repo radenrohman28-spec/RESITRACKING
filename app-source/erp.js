@@ -53,21 +53,38 @@ export function prefixHint(raw){
  const code=clean(raw);if(!valid(code))return {marketplace:'',carrier:'',prefix:'',returnHint:false};
  const prefix=['SPXID','JY','JX','ID'].find(p=>code.startsWith(p))||'';
  if(prefix==='SPXID'||prefix==='ID')return {marketplace:'Shopee',carrier:'Shopee Express',prefix,returnHint:prefix==='ID'};
- if(prefix==='JY'||prefix==='JX')return {marketplace:'',carrier:'J&T Express',prefix,returnHint:true};
+ if(prefix==='JY'||prefix==='JX')return {marketplace:'TikTok Shop',carrier:'J&T Express',prefix,returnHint:true};
  return {marketplace:'',carrier:'',prefix:'',returnHint:false};
 }
+// Owner-defined shop routing, not an assertion about all J&T shipments.
+export const isJNT=value=>['JT','JTEXPRESS','JNT','JNTEXPRESS'].includes(String(value||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,''));
 export function resolveAttribution(db,raw){
  const code=clean(raw),old=db.records.find(r=>r.code===code),hint=prefixHint(code);
  // An explicit manual correction, including unknown, overrides a prefix hint.
  const knownMarket=!!old&&(!!old.marketplace||old.mBasis==='manual');
  const knownCarrier=!!old&&(!!old.carrier||old.cBasis==='manual');
- const marketplace=knownMarket?old.marketplace:hint.marketplace,carrier=knownCarrier?old.carrier:hint.carrier;
+ const carrier=knownCarrier?old.carrier:hint.carrier;
+ const marketplace=knownMarket?old.marketplace:isJNT(carrier)?'TikTok Shop':(!knownCarrier||carrier===hint.carrier)?hint.marketplace:'';
  return {marketplace,carrier,mBasis:knownMarket?(old.mBasis||'saved'):(marketplace?'prefix':'unknown'),cBasis:knownCarrier?(old.cBasis||'saved'):(carrier?'prefix':'unknown'),prefix:hint.prefix,returnHint:hint.returnHint};
 }
 export function recordAutoERP(engine,raw,kind,source='Scanner / ketikan'){
- const resolved=resolveAttribution(engine.getSnapshot().db,raw);
+ const before=engine.getSnapshot(),existing=before.db.records.find(r=>r.code===clean(raw)),resolved=resolveAttribution(before.db,raw);
  const {marketplace,carrier,...attribution}=resolved;
- return {...recordERP(engine,raw,kind,marketplace,carrier,source,attribution),attribution:resolved};
+ const result=recordERP(engine,raw,kind,marketplace,carrier,source,attribution);
+ // When an old unclassified J&T is re-scanned, apply the newly requested shop rule
+ // as metadata only: no extra shipment, no new daily scan, no return/status change.
+ if(result.kind==='duplicate'&&existing&&!existing.marketplace&&existing.mBasis!=='manual'&&marketplace==='TikTok Shop'&&isJNT(carrier)&&!existing.replacedBy&&!existing.linkConflict){
+  try{
+   if(!before.session||!before.ready||engine.locked)throw Error('Masuk dan tunggu data akun selesai dimuat.');
+   const prior=before.db.events.filter(e=>e.code===existing.code).map(e=>Date.parse(eventTime(e))).filter(Number.isFinite);
+   const at=new Date(Math.max(Date.now(),...prior.map(t=>t+1))).toISOString();
+   engine.stage({...existing,updated:at},{id:crypto.randomUUID(),code:existing.code,status:existing.status,at,action:erpActions.metadata,source:sourceFor('Aturan toko J&T → TikTok Shop saat scan ulang',marketplace,carrier,attribution)},existing);
+   const saved=engine.getSnapshot();
+   if(saved.storageError)return {...result,kind:'warning',text:'Marketplace diperbarui di memori, tetapi penyimpanan HP gagal. Jangan tutup halaman.',attribution:resolved};
+   return {...result,text:'Double scan: tidak menambah paket. Marketplace yang sebelumnya belum diketahui diperbarui ke TikTok Shop sesuai aturan toko. Tunggu sinkronisasi cloud.',attribution:resolved};
+  }catch(error){return {...result,kind:'error',text:'Tidak menambah paket. Koreksi marketplace belum tersimpan: '+error.message,attribution:existing};}
+ }
+ return {...result,attribution:resolved};
 }
 export function correctAttribution(engine,raw,marketplace,carrier){
  if(!['',...marketplaces].includes(marketplace)||typeof carrier!=='string'||carrier.length>50)throw Error('Marketplace atau ekspedisi tidak valid.');
