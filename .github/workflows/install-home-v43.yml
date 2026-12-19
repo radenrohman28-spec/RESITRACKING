@@ -1,0 +1,68 @@
+name: Install ResiTrack v4.3 dated scan history
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/install-home-v43.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency:
+  group: resitracking-cloud-deploy
+  cancel-in-progress: false
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download tested v4.3 build
+        env:
+          ARCHIVE_URL: 'https://storage.googleapis.com/chatnow-production-workspace/chat-artifacts/ywDcEaECbjY3t7Oi4zbNBgyAdQ23/01A288A9-3372-71CF-B415-2BC29ADF11EA/01A28D68-9A0B-7076-8385-D37F66FBA9C0/resitracking.zip?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=1020368118318-compute%40developer.gserviceaccount.com%2F20261219%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Date=20261219T082838Z&X-Goog-Expires=3600&X-Goog-SignedHeaders=host&X-Goog-Signature=33253f43aab0b4c8a3bafcc5de7934d592dd15f81b9500b7e62eee7a317f827a8dd4b6bc72d0adf9f17f4e995b544d5b1dcfc7fd5c087b22f4ebd072f2a21d85cfda216110c756e5710e9b95cf91e30fece88927a00c1231f8070aece85c0e068c163ecd16f710819fb57e2c2731b88bb9bac24f0f5c53fb50d82b0d5a730435be2e7ccd39dd6150e9dd55c618276b0908f3555c5968edec531369bd6dfdb644e9cc4131b78b6273693af15da2141b837e9d2b17992fdd8a23c59c290785d4a34047a655cf17d9f03cdd0827b96ac9f781781a99edb04b664c934878a4d2e8e3a98d84a433951a5c4c5f97d4ca203244dc0faf594e21106578c58e0580568876'
+        run: |
+          set -eu
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 "$ARCHIVE_URL" -o "$RUNNER_TEMP/home-v43.zip"
+      - name: Verify reviewed entry page and all build hashes
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+          from hashlib import sha256
+          import os, subprocess
+          expected = {
+            'index.html': 'ee7d0e5c2c7a2ffccf675d1c105f99b11ef6abfa390cc868eb4c50deb06131df',
+            'assets/index-CP6XR7Us.js': 'f9406dbbfb29a420ac471dd64efe229759aedb39bb3d4768bad13373c6c810ab',
+            'assets/index-CKe-eW5G.css': '5213a26769c491408bc55e2fb359a5330f6e72b50d059aed89b907f3964dda55'
+          }
+          previous = subprocess.check_output(['git','hash-object','index.html'],text=True).strip()
+          if previous != '5bc23f99a197540f8e0607c5000116375d57066e' and sha256(Path('index.html').read_bytes()).hexdigest() != expected['index.html']:
+              raise SystemExit('Application changed since review; refusing to overwrite another update.')
+          with ZipFile(Path(os.environ['RUNNER_TEMP'])/'home-v43.zip') as z:
+              indices = [n for n in z.namelist() if PurePosixPath(n).name == 'index.html']
+              if len(indices) != 1: raise SystemExit('Unexpected archive layout')
+              prefix = indices[0][:-len('index.html')]
+              files = {name:z.read(prefix+name) for name in expected}
+              for name,data in files.items():
+                  if sha256(data).hexdigest() != expected[name]: raise SystemExit('Checksum mismatch: '+name)
+              for name,data in files.items():
+                  p=Path(name);p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(data)
+                  print('Verified:',name,len(data),'bytes')
+          Path('.nojekyll').touch()
+          PY
+      - name: Install without deleting old assets or changing account data
+        run: |
+          set -eu
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- index.html assets/index-CP6XR7Us.js assets/index-CKe-eW5G.css .nojekyll
+          if ! git diff --cached --quiet; then
+            git commit -m 'Install v4.3 automatic scan audio, dated scan-history card and Pending/Pickup position swap'
+            git push origin HEAD:main
+          fi
+          echo "Installed commit: $(git rev-parse HEAD)"
+      - name: Request Pages publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/${{ github.repository }}/pages/builds" --jq '.status'
