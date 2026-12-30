@@ -1,0 +1,77 @@
+name: Install ResiTrack 4.4.4 return history and WhatsApp share
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/install-return-history-v444.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency:
+  group: resitracking-cloud-deploy
+  cancel-in-progress: false
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download tested return-history and sharing patch
+        env:
+          ARCHIVE_URL: 'https://storage.googleapis.com/chatnow-production-workspace/chat-artifacts/ywDcEaECbjY3t7Oi4zbNBgyAdQ23/01A288A9-3372-71CF-B415-2BC29ADF11EA/01A2C7CB-23A7-709A-9847-AD6F19E1262B/resitracking.zip?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=1020368118318-compute%40developer.gserviceaccount.com%2F20261230%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Date=20261230T163533Z&X-Goog-Expires=3600&X-Goog-SignedHeaders=host&X-Goog-Signature=59aa4c44a9f38c8ec5f893b19befcdc731ca0ff840c5644f1ab3a9c4abfa1a3884e8d66d6192764b80cbb9359dbb8959e3a7a80ca7186687370f27c22dfe4f400842127e7e56a1f7e4178120a8fbcf42e4cfc8ec426f2cd66280d0606499e2fd10f5172cfa19c516fea0c4a6b0340eeb4ae9819a687bf248dea11a271e598bb4f2861f9db8695f6b2c01430f89aa5ed73f05ac0cd399ce5d3c86e8231bb3eaa6d86ddac49394f520dc4012745ce75e60ae69c5384813f33d756d9518e94fcf0287d9c77860596c326efc887e19073d3471064680e8ccf8de76ac035a9580e4bd633475031e617f4f55afa3470fd1d5905a3c05b1ae2a630e6214c047d35ed212'
+        run: |
+          set -eu
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 "$ARCHIVE_URL" -o "$RUNNER_TEMP/return-v444.zip"
+      - name: Verify reviewed application and every patch file
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+          from hashlib import sha256
+          import os,json,subprocess
+          expected_manifest='f6643d07185c7b25eb373b8ceb500998a1ae737a6898a08012ec20f421350436'
+          expected_entry='1692b8ff61396380d7f2f53826ba4e041d381b8d8120c67836b0a8604ca22dac'
+          previous=subprocess.check_output(['git','hash-object','index.html'],text=True).strip()
+          if previous!='a9057b82d95b1aced5efba04ca29d9e4f6f56689' and sha256(Path('index.html').read_bytes()).hexdigest()!=expected_entry:
+              raise SystemExit('Application changed since review; refusing to overwrite another update.')
+          with ZipFile(Path(os.environ['RUNNER_TEMP'])/'return-v444.zip') as z:
+              manifests=[n for n in z.namelist() if PurePosixPath(n).name=='patch-444-manifest.json']
+              if len(manifests)!=1: raise SystemExit('Unexpected archive layout')
+              raw=z.read(manifests[0])
+              if sha256(raw).hexdigest()!=expected_manifest: raise SystemExit('Manifest checksum mismatch')
+              manifest=json.loads(raw)
+              if manifest.get('version')!='4.4.4' or len(manifest.get('files',{}))!=10: raise SystemExit('Unexpected patch contents')
+              prefix=manifests[0][:-len('patch-444-manifest.json')]
+              files={}
+              for name,digest in manifest['files'].items():
+                  p=PurePosixPath(name)
+                  if p.is_absolute() or '..' in p.parts or not p.parts: raise SystemExit('Unsafe path')
+                  if name not in ['index.html','RETURN-HISTORY-V4.4.4.md'] and p.parts[0] not in ['assets','app-source','verification']: raise SystemExit('Unexpected path')
+                  data=z.read(prefix+name)
+                  if sha256(data).hexdigest()!=digest: raise SystemExit('Checksum mismatch: '+name)
+                  files[name]=data
+              if sha256(files['index.html']).hexdigest()!=expected_entry: raise SystemExit('Entry mismatch')
+              files['patch-444-manifest.json']=raw
+              for name,data in files.items():
+                  p=Path(name);p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(data)
+                  print('Verified:',name,len(data),'bytes')
+          Path('.nojekyll').touch()
+          Path(os.environ['RUNNER_TEMP'],'return-v444-paths').write_text('\n'.join([*files,'.nojekyll'])+'\n')
+          PY
+      - name: Install web-only feature; preserve account data and backend
+        run: |
+          set -eu
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add --pathspec-from-file="$RUNNER_TEMP/return-v444-paths"
+          if ! git diff --cached --quiet; then
+            git commit -m 'Install 4.4.4 dated return-scan history and user-initiated WhatsApp/TXT sharing'
+            git push origin HEAD:main
+          fi
+          echo "Installed commit: $(git rev-parse HEAD)"
+      - name: Request Pages publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/${{ github.repository }}/pages/builds" --jq '.status'
