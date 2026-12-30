@@ -1,0 +1,77 @@
+name: Install ResiTrack 4.4.2 mobile camera and audio
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/install-mobile-v442.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency:
+  group: resitracking-cloud-deploy
+  cancel-in-progress: false
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download tested mobile camera and sound patch
+        env:
+          ARCHIVE_URL: 'https://storage.googleapis.com/chatnow-production-workspace/chat-artifacts/ywDcEaECbjY3t7Oi4zbNBgyAdQ23/01A288A9-3372-71CF-B415-2BC29ADF11EA/01A2C6CE-85EC-7D66-9653-DE2CBE449926/resitracking.zip?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=1020368118318-compute%40developer.gserviceaccount.com%2F20261230%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Date=20261230T120130Z&X-Goog-Expires=3600&X-Goog-SignedHeaders=host&X-Goog-Signature=8d73a0b6338a8e3a10efd334d199ae6f9737cc41ba461b426f16649defe7b37eade141fb3b5c03f928913e17734b9214207c7e8d682a4ba6eb03f550a84162869c98500a8e64627e07fa3b6a3b3a3d083c9e131feeedef671c3dfc140f499e49c1622fae336f964a2ae3db27a7207ede8afa0cc763be11e9096f0715a772e3c83fc3a056cfcb9cfb5f504702d9dcc613177e67ae4b082844e82af4222b3e7c2870711d54b189c2535e509208715649788e1610446fd3dbf55f18c8c848486f3f983af2de48fdbd5c340ba3bac67e762dfe598dd2f74fbe170d7fe7b39412ec846022206e9e3204ff0e04eeb7874b5e100eeb319db2080ae19a72fbdb682611a6'
+        run: |
+          set -eu
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 "$ARCHIVE_URL" -o "$RUNNER_TEMP/mobile-v442.zip"
+      - name: Verify reviewed entry and every patch file before writing
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+          from hashlib import sha256
+          import os,json,subprocess
+          expected_manifest='cf5ee0c55eea25f9b3d7effe3009b93638df939fdc64f5ad7e2951b865a2a992'
+          expected_entry='6aaf5e86dcb848013a0459f5b3829ddb74779834471e1b8aa4f56dd8de069ce4'
+          previous=subprocess.check_output(['git','hash-object','index.html'],text=True).strip()
+          if previous!='6f6760c36c4e4a2ed11c1e1de6c3e2fd2bf0aa5f' and sha256(Path('index.html').read_bytes()).hexdigest()!=expected_entry:
+              raise SystemExit('Application changed since review; refusing to overwrite another update.')
+          with ZipFile(Path(os.environ['RUNNER_TEMP'])/'mobile-v442.zip') as z:
+              manifests=[n for n in z.namelist() if PurePosixPath(n).name=='patch-442-manifest.json']
+              if len(manifests)!=1: raise SystemExit('Unexpected archive layout')
+              raw=z.read(manifests[0])
+              if sha256(raw).hexdigest()!=expected_manifest: raise SystemExit('Manifest checksum mismatch')
+              manifest=json.loads(raw)
+              if manifest.get('version')!='4.4.2' or len(manifest.get('files',{}))!=11: raise SystemExit('Unexpected patch contents')
+              prefix=manifests[0][:-len('patch-442-manifest.json')]
+              files={}
+              for name,digest in manifest['files'].items():
+                  p=PurePosixPath(name)
+                  if p.is_absolute() or '..' in p.parts or not p.parts: raise SystemExit('Unsafe path')
+                  if name not in ['index.html','MOBILE-CAMERA-V4.4.2.md'] and p.parts[0] not in ['assets','app-source','verification']: raise SystemExit('Unexpected path')
+                  data=z.read(prefix+name)
+                  if sha256(data).hexdigest()!=digest: raise SystemExit('Checksum mismatch: '+name)
+                  files[name]=data
+              if sha256(files['index.html']).hexdigest()!=expected_entry: raise SystemExit('Entry mismatch')
+              files['patch-442-manifest.json']=raw
+              for name,data in files.items():
+                  p=Path(name);p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(data)
+                  print('Verified:',name,len(data),'bytes')
+          Path('.nojekyll').touch()
+          Path(os.environ['RUNNER_TEMP'],'mobile-v442-paths').write_text('\n'.join([*files,'.nojekyll'])+'\n')
+          PY
+      - name: Install web patch only; preserve account data and backend
+        run: |
+          set -eu
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add --pathspec-from-file="$RUNNER_TEMP/mobile-v442-paths"
+          if ! git diff --cached --quiet; then
+            git commit -m 'Install 4.4.2 native-first mobile camera, tap-to-open scan and gesture-unlocked scanner tones'
+            git push origin HEAD:main
+          fi
+          echo "Installed commit: $(git rev-parse HEAD)"
+      - name: Request Pages publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/${{ github.repository }}/pages/builds" --jq '.status'
