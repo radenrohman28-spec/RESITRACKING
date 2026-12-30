@@ -1,0 +1,77 @@
+name: Install ResiTrack 4.4.3 Lazada default
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/install-lazada-v443.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency:
+  group: resitracking-cloud-deploy
+  cancel-in-progress: false
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download tested marketplace-routing patch
+        env:
+          ARCHIVE_URL: 'https://storage.googleapis.com/chatnow-production-workspace/chat-artifacts/ywDcEaECbjY3t7Oi4zbNBgyAdQ23/01A288A9-3372-71CF-B415-2BC29ADF11EA/01A2C7C3-4347-7FAF-8BE4-D233F5E8C641/resitracking.zip?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=1020368118318-compute%40developer.gserviceaccount.com%2F20261230%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Date=20261230T162552Z&X-Goog-Expires=3600&X-Goog-SignedHeaders=host&X-Goog-Signature=7430243388f84aedceb9cfb72e666cda70b5c05fb6079458fa6ea376510e2e3f7329ad7bb47e3e91d4b95d6ea68ccff76ec28dc24a51360c05fe24074f4bc477606bec6c0d1576a0e9008eb73a9b903db576a7129f1ee5c8c66c8f3adefafc801c624faa4dd7d5bd9c1b6d73869d11f02efcc35dcba1ef1efc36af9112e609bf4b6c0553def32640a499f4cc58d4213a39ffbe5c39d8527f2d9af8c065fbfb19ef03b9dc5cc03c3ec426dbef132f9221e1f01ca4f9a83f8671329b7f12fb647756ce05e430bb9ce17b220809017bf430d59df5619031cc53080f83bc24c77110a1dba020f6c63357efe9d15a5a5e3132e26086e2c195714db301983ef4ebbba1'
+        run: |
+          set -eu
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 "$ARCHIVE_URL" -o "$RUNNER_TEMP/lazada-v443.zip"
+      - name: Verify reviewed entry and pinned manifest before changes
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+          from hashlib import sha256
+          import os,json,subprocess
+          expected_manifest='4e275ed3d87b558cc1201ecf5eeb27de1298e921b51aac687bfe9cf80f4d5959'
+          expected_entry='48b9288500a92e48930423c66ac7a8cac373d8e974fb01e343c6bd07c3d9562c'
+          previous=subprocess.check_output(['git','hash-object','index.html'],text=True).strip()
+          if previous!='8b5ab606d9479204cdcd9fae2167cc0552109179' and sha256(Path('index.html').read_bytes()).hexdigest()!=expected_entry:
+              raise SystemExit('Application changed since review; refusing to overwrite another update.')
+          with ZipFile(Path(os.environ['RUNNER_TEMP'])/'lazada-v443.zip') as z:
+              manifests=[n for n in z.namelist() if PurePosixPath(n).name=='patch-443-manifest.json']
+              if len(manifests)!=1: raise SystemExit('Unexpected archive layout')
+              raw=z.read(manifests[0])
+              if sha256(raw).hexdigest()!=expected_manifest: raise SystemExit('Manifest checksum mismatch')
+              manifest=json.loads(raw)
+              if manifest.get('version')!='4.4.3' or len(manifest.get('files',{}))!=9: raise SystemExit('Unexpected patch contents')
+              prefix=manifests[0][:-len('patch-443-manifest.json')]
+              files={}
+              for name,digest in manifest['files'].items():
+                  p=PurePosixPath(name)
+                  if p.is_absolute() or '..' in p.parts or not p.parts: raise SystemExit('Unsafe path')
+                  if name not in ['index.html','LAZADA-V4.4.3.md'] and p.parts[0] not in ['assets','app-source','verification']: raise SystemExit('Unexpected path')
+                  data=z.read(prefix+name)
+                  if sha256(data).hexdigest()!=digest: raise SystemExit('Checksum mismatch: '+name)
+                  files[name]=data
+              if sha256(files['index.html']).hexdigest()!=expected_entry: raise SystemExit('Entry mismatch')
+              files['patch-443-manifest.json']=raw
+              for name,data in files.items():
+                  p=Path(name);p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(data)
+                  print('Verified:',name,len(data),'bytes')
+          Path('.nojekyll').touch()
+          Path(os.environ['RUNNER_TEMP'],'lazada-v443-paths').write_text('\n'.join([*files,'.nojekyll'])+'\n')
+          PY
+      - name: Install web routing patch only; keep backend and account data
+        run: |
+          set -eu
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add --pathspec-from-file="$RUNNER_TEMP/lazada-v443-paths"
+          if ! git diff --cached --quiet; then
+            git commit -m 'Install 4.4.3 Lazada fallback, listed TikTok prefixes, and no-double-count metadata updates'
+            git push origin HEAD:main
+          fi
+          echo "Installed commit: $(git rev-parse HEAD)"
+      - name: Request Pages publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/${{ github.repository }}/pages/builds" --jq '.status'
