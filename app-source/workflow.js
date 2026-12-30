@@ -1,5 +1,5 @@
 import {clean,valid,erpActions,parseCSV,findResiColumn} from './lifecycle.js';
-import {bucket,sourceFor,resolveAttribution,recordERP,recordAutoERP} from './erp.js';
+import {bucket,sourceFor,resolveAttribution,recordERP,recordAutoERP,recordReturnReceipt} from './erp.js';
 function writable(engine){const s=engine.getSnapshot();if(!s.session||!s.ready||engine.locked)throw Error('Masuk dan tunggu pemuatan data akun selesai.');return s;}
 export function linkReturn(engine,rawOld,rawNew,source='Pengembalian manual',marketplace='',carrier=''){
  const originalCode=clean(rawOld),code=clean(rawNew),out={code,status:'retur',at:Date.now()};
@@ -43,5 +43,6 @@ export function executeCSVRow(engine,row,mode,options={}){
  if(row.error)return {code:row.code,kind:'error',text:row.error};
  if(mode==='pengembalian')return linkReturn(engine,row.originalCode,row.code,'CSV Pengembalian',options.market,options.carrier);
  const source=mode==='pengiriman'?'CSV Scan Resi':'CSV '+(mode==='retur'?'Laporan Retur di Jalan':mode==='retur_diterima'?'Penerimaan Retur Fisik':mode==='gudang'?'Scan Gudang':'Batal');
+ if(mode==='retur_diterima')return recordReturnReceipt(engine,row.code,options.returnReceipt,options,source);
  return options.autoDetect===false?recordERP(engine,row.code,mode,options.market||'',options.carrier||'',source):recordAutoERP(engine,row.code,mode,source);
 }

@@ -1,0 +1,29 @@
+{
+  "version": "4.4.5",
+  "files": {
+    "ACTIVATE-BINDERBYTE.md": "614c373d5ea3f98972a4b87d07f10e23829df89d62f8b3dbf981b53d6a17c0b7",
+    "RETURN-COURIER-V4.4.5.md": "8cce3a3bd8421a4ac6176e20f82d30392e26968ffd5428fce19def366ed02c2c",
+    "app-source/App.jsx": "4e00c65deea48f75d7428512e5631cf371e21ebfb3b8ea7bb6add4ad6e94cce6",
+    "app-source/CloudUI.jsx": "197b3744886b4e46a60e3e0ecba82d5e363be5682016cf0b3514f80b2188fb2a",
+    "app-source/PackageBrowser.jsx": "e285e6cc5b5b6600a7da1fd115429b803d3fceb0303d5172f15996b4ed83f875",
+    "app-source/ProductRequirements.jsx": "6b8ac0d2cb520c82a0c69522b17dd611fc51c71b28b5cad7bef1f7ae7d395bb7",
+    "app-source/ReturnIntake.jsx": "8a9931df3548b28a51bf1ad41df8ceeba67cd466ba16cc0d45348866a5c1524b",
+    "app-source/ReturnScanHistory.jsx": "85fea7d5c3a303bd43b2b30f2246561f3dec07bf506655a8780f54874a5d2b6d",
+    "app-source/ScanResult.jsx": "66bb264d1d243e61def18f3e3a409cc71a5c30b481ec89ae4ab639d691952a7e",
+    "app-source/TrackingPanel.jsx": "74c6041ca67cf3cfd8573ffe30934110d0de35bc833b75db4d80eb832919ff18",
+    "app-source/WorkflowCSV.jsx": "4c80b0205f62106114288b1a36c94bdff57a16e3a195b223e138a4c75ab1d1a6",
+    "app-source/cloud.js": "0db7eafd36bad6f5d3802ba5e2482740ccc23041716a17f97cf17c0d4581c2f6",
+    "app-source/erp.js": "e5e000d158b3d21e719e79a5a8b518b963ccf72b420971dacf80fa0b911d9657",
+    "app-source/lifecycle.js": "a5444c877043ef3889963bc206ba974af83e4fbc975a1db3a6172b2929ec864c",
+    "app-source/packageData.js": "3098d234c3d8680df087cc467b79ca601e13374fb69857dafe9d4022b72bc67c",
+    "app-source/returnHistory.js": "797cbff763461c11dcf3bf0427d8277751b1ead7c030b3c0751fca4527b2ea92",
+    "app-source/workflow.js": "e780441c53fa42d21c63c448b0a81dd56609e0645c7a5471b86ca880e4e45a65",
+    "assets/index-BvFVxLuP.css": "9a9982198fb32710e4cebe5c8bff0ac1dfe97a0fdf4b40b5fec696ed6ce8bdba",
+    "assets/index-D-ZjNP7d.js": "05beec187e0ec50b1963864be55d26a7ce1922d25e23e2077cbb8446d2da012e",
+    "index.html": "1bc247141466319889a3d4b499ad3afdabe03813a386a1e16cf082de830b308e",
+    "supabase/functions/_shared/lifecycle.js": "a5444c877043ef3889963bc206ba974af83e4fbc975a1db3a6172b2929ec864c",
+    "supabase/functions/resitracking-track/index.ts": "e3bb879f4cb4dff7a6b7d2a527bf0a07685fd710bfb17537150119afb8a98e4f",
+    "verification/courier445-courier445.txt": "d0ded4e427a22fb253c8924a277815cc38d51d883dd89ca480e2616e0368d1b4",
+    "verification/resitracking-courier445.test.mjs": "c982860bf20257722704e1db539bf2ee5310778af0e1153a56ec4b5e72d90b5a"
+  }
+}

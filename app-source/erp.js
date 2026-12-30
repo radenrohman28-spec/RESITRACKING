@@ -1,4 +1,4 @@
-import {clean,valid,erpActions,readERPSource,eventTime,actions} from './lifecycle.js';
+import {clean,valid,erpActions,readERPSource,eventTime,actions,normalizeReturnCourier} from './lifecycle.js';
 import {recordScan} from './scan.js';
 export const marketplaces=['Shopee','TikTok Shop','Lazada'];
 export const carriers=['J&T Express','Shopee Express','Lazada Express','SiCepat','JNE','Anteraja','Lainnya'];
@@ -94,4 +94,22 @@ export function correctAttribution(engine,raw,marketplace,carrier){
  const state=engine.getSnapshot(),code=clean(raw),old=state.db.records.find(r=>r.code===code);if(!old)throw Error('Resi belum ada.');
  const at=new Date().toISOString(),event={id:crypto.randomUUID(),code,status:old.status,at,action:erpActions.metadata,source:sourceFor('Koreksi manual',marketplace,carrier,{carrier,mBasis:'manual',cBasis:'manual'})};
  engine.stage({...old,updated:at},event,old);
+}
+
+// Receipt attribution belongs to the accepted physical-receipt event, not to a UI label.
+export function validateReturnReceipt(session,owner){
+ const courier=normalizeReturnCourier(session?.courierName);
+ if(!owner||session?.owner!==owner||!courier||!session?.id||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(session.id)||!Number.isFinite(Date.parse(session?.startedAt)))throw Error('Isi nama kurir pembawa dan tekan Mulai penerimaan sebelum scan retur fisik.');
+ return {returnCourier:courier,returnBatch:session.id,returnStartedAt:session.startedAt};
+}
+export function recordReturnReceipt(engine,raw,session,options={},source='Scanner / ketikan'){
+ const state=engine.getSnapshot(),code=clean(raw),out={code,status:'retur_diterima',at:Date.now()};
+ try{
+  const receipt=validateReturnReceipt(session,state.session?.user?.id);
+  const assigned=options.autoDetect===false?{marketplace:options.market||'',carrier:options.carrier||'',mBasis:'manual',cBasis:'manual'}:resolveAttribution(state.db,raw);
+  const {marketplace,carrier,...basis}=assigned;
+  const result=recordERP(engine,raw,'retur_diterima',marketplace,carrier,source,{...basis,...receipt});
+  const saved=engine.getSnapshot().db.records.find(r=>r.code===code);
+  return {...result,attribution:assigned,returnCourier:saved?.returnCourier||'',returnBatch:saved?.returnBatch||''};
+ }catch(error){return {...out,kind:'error',text:error.message};}
 }

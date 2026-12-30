@@ -1,0 +1,21 @@
+PASS login, first cloud write and preservation of old device data
+PASS two-phone download and optimistic conflict detection without overwriting another phone
+PASS persistent offline queue, reload and retry
+PASS interrupted record/event write retries idempotently
+PASS additive migration and original history time retained in event source
+PASS multi-page loading beyond Supabase default row limit
+PASS cache isolation and per-user request filters
+PASS session refresh path
+All mock-server tests passed. Live Supabase authentication/RLS and two physical devices still require user verification.
+PASS physical return accepted without shipment; later Excel links same code without reverting status or receipt timestamp
+PASS Excel-before-return and cancellation-before-Excel preserve their independent facts
+PASS concurrent shipment import and physical-return creation on two phone simulations merge without lost facts
+PASS note edits, backup round trip, legacy schema constraints and cancellation/received separation
+PASS CSV quoted fields, leading zeros, column detection, duplicates and scientific-notation rejection
+PASS v3 receipt retries are idempotent; all lifecycle integration tests passed
+PASS blank/invalid/wrong-account receipt session and physical CSV without courier blocked before any data write
+PASS 1 or 3 resi form exact named handoff for WhatsApp; different couriers and repeated same-name visits isolated by UUID; duplicates never transfer ownership or inflate intake
+PASS camera/common receipt path and physical CSV carry courier metadata; in-transit reports, marketplace correction, return linking, mocked second phone and backup retain immutable receipt facts
+PASS offline outbox/reload/resync keep receipt attribution; quotes/braces/non-ASCII-safe names and timestamp-like input do not rewrite scan times
+PASS no tracking UI/timers or runtime Edge/provider requests; optional backend source inert even when called, manual cloud sync retained; physical/editor/CSV courier guards wired
+v4.4.5 simulations passed. No physical HP/WhatsApp delivery, real login/two-phone sync or remote Supabase function/scheduler changes verified or performed.

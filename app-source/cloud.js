@@ -68,6 +68,8 @@ export class CloudStore {
  persist(){if(!this.session)return;try{localStorage.setItem(STORE(this.session.user.id),JSON.stringify(this.state));this.storageError=false;}catch{this.storageError=true;}}
  switchUser(s){this.session=s?.access_token&&s?.user?.id?s:null;const cached=this.session?read(STORE(this.session.user.id),null):null;this.state=cached?.remote&&Array.isArray(cached.queue)?cached:{remote:empty(),queue:[]};this.ready=false;this.remoteSig=null;this.lastSync=null;this.error='';this.emit();}
  async request(path,{method='GET',body,headers={},token}={}){
+  // Only account/data endpoints remain. No provider/Edge-function tracking calls.
+  if(typeof path!=='string'||!/^\/(?:auth|rest)\/v1\//.test(path))throw Error('Pengecekan tracking API sudah dihapus; hanya login dan sinkronisasi data tersedia.');
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
   try{const r=await fetch(PROJECT_URL+path,{method,signal:controller.signal,headers:{apikey:PUBLIC_KEY,...(token?{Authorization:'Bearer '+token}:{}),...(body!==undefined?{'Content-Type':'application/json'}:{}),...headers},...(body!==undefined?{body:JSON.stringify(body)}:{})});const text=await r.text();let data=null;try{data=text?JSON.parse(text):null;}catch{throw Error('Server mengirim respons tidak valid.');}if(!r.ok){const e=Error(data?.msg||data?.error_description||data?.message||data?.error||'Server menolak permintaan ('+r.status+').');e.code=data?.code||data?.error_code;e.status=r.status;e.retryAfter=Number(r.headers?.get?.('Retry-After'))||0;throw e;}return data;}finally{clearTimeout(timer);}
  }
