@@ -1,0 +1,77 @@
+name: Install ResiTrack 4.4.7 simpler Retur and preview-first camera
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/install-simpler-camera-v447.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency:
+  group: resitracking-cloud-deploy
+  cancel-in-progress: false
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download tested simpler Retur and camera patch
+        env:
+          ARCHIVE_URL: 'https://storage.googleapis.com/chatnow-production-workspace/chat-artifacts/ywDcEaECbjY3t7Oi4zbNBgyAdQ23/01A288A9-3372-71CF-B415-2BC29ADF11EA/01A2C870-67D6-7E0E-8716-39163CBBECFB/resitracking.zip?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=1020368118318-compute%40developer.gserviceaccount.com%2F20261230%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Date=20261230T193412Z&X-Goog-Expires=3600&X-Goog-SignedHeaders=host&X-Goog-Signature=0df0cb196f031d32c955ce9109f21d1e1315f96af82bb7f275a12ce0bb722cb6025f4d55b41afb630b44357b79d0a3ae686702ab2b263a400e9724705072d4549e775af889b65f3341ad5b82b872063dc12dc598a87c7c8c7c860354c5ac78d2eabcea48e7c2185c1b11a51ffc550d2c440f169ba45b590a3891318d25a8edd55300ad6944ece42886dc4b98e77fed92f2b803dcc57441625009e88c0bf5064b6366c89d2314b1d72ffa0bd7e0c96518b55aabdec47db7d2d70271900f26b166956e7667cc4f79b2631eeaf2df6fc5cf55e9fccb350bc96f5c016c6255bd4a15b4ee5efb77d9a85a0598f5b1a09740f0bfdddaee9ece41cb4a19e394e5200adc'
+        run: |
+          set -eu
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 "$ARCHIVE_URL" -o "$RUNNER_TEMP/simpler-camera-v447.zip"
+      - name: Verify reviewed entry and every declared patch file before writing
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+          from hashlib import sha256
+          import os,json,subprocess
+          expected_manifest='f7f02a9f2c8d382bd3cbb6a779dcafa62cd523887cbda9443d03b91765eb996f'
+          expected_entry='8a4e650ca5ef1abf7159b7c37f6cd1318c8b2477bf7f95579c493c3aca4fdb67'
+          previous=subprocess.check_output(['git','hash-object','index.html'],text=True).strip()
+          if previous!='272fec4b060b9c5efddf40528f929efc9dbde3c2' and sha256(Path('index.html').read_bytes()).hexdigest()!=expected_entry:
+              raise SystemExit('Application changed since review; refusing to overwrite another update.')
+          with ZipFile(Path(os.environ['RUNNER_TEMP'])/'simpler-camera-v447.zip') as z:
+              manifests=[n for n in z.namelist() if PurePosixPath(n).name=='patch-447-manifest.json']
+              if len(manifests)!=1: raise SystemExit('Unexpected archive layout')
+              raw=z.read(manifests[0])
+              if sha256(raw).hexdigest()!=expected_manifest: raise SystemExit('Manifest checksum mismatch')
+              manifest=json.loads(raw)
+              if manifest.get('version')!='4.4.7' or len(manifest.get('files',{}))!=12: raise SystemExit('Unexpected patch contents')
+              prefix=manifests[0][:-len('patch-447-manifest.json')]
+              files={}
+              for name,digest in manifest['files'].items():
+                  p=PurePosixPath(name)
+                  if p.is_absolute() or '..' in p.parts or not p.parts: raise SystemExit('Unsafe path')
+                  if name not in ['index.html','SIMPLER-RETUR-CAMERA-V4.4.7.md'] and p.parts[0] not in ['assets','app-source','verification']: raise SystemExit('Unexpected path')
+                  data=z.read(prefix+name)
+                  if sha256(data).hexdigest()!=digest: raise SystemExit('Checksum mismatch: '+name)
+                  files[name]=data
+              if sha256(files['index.html']).hexdigest()!=expected_entry: raise SystemExit('Entry mismatch')
+              files['patch-447-manifest.json']=raw
+              for name,data in files.items():
+                  p=Path(name);p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(data)
+                  print('Verified:',name,len(data),'bytes')
+          Path('.nojekyll').touch()
+          Path(os.environ['RUNNER_TEMP'],'simpler-camera-v447-paths').write_text('\n'.join([*files,'.nojekyll'])+'\n')
+          PY
+      - name: Install web patch only; keep account data and backend unchanged
+        run: |
+          set -eu
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add --pathspec-from-file="$RUNNER_TEMP/simpler-camera-v447-paths"
+          if ! git diff --cached --quiet; then
+            git commit -m 'Install 4.4.7 automatic Retur UI and preview-owned Safari camera recovery'
+            git push origin HEAD:main
+          fi
+          echo "Installed commit: $(git rev-parse HEAD)"
+      - name: Request Pages publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/${{ github.repository }}/pages/builds" --jq '.status'
