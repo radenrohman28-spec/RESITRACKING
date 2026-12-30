@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+await import('./resitracking-cloud.test.mjs');
+const read=f=>readFile('/workspace/sitekit/resitracking/src/'+f,'utf8'),uri=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
+const lifeURL=uri(await read('lifecycle.js')),life=await import(lifeURL);
+const scanURL=uri((await read('scan.js')).replace("'./lifecycle.js'",JSON.stringify(lifeURL)));
+const erpURL=uri((await read('erp.js')).replace("'./lifecycle.js'",JSON.stringify(lifeURL)).replace("'./scan.js'",JSON.stringify(scanURL)));
+const erp=await import(erpURL),wf=await import(uri((await read('workflow.js')).replace("'./lifecycle.js'",JSON.stringify(lifeURL)).replace("'./erp.js'",JSON.stringify(erpURL))));
+const {CloudStore,validateBackup}=await import(uri((await read('cloud.js')).replace("'./lifecycle.js'",JSON.stringify(lifeURL))));
+const store=new CloudStore();await store.sync();const db=()=>store.getSnapshot().db,find=c=>db().records.find(r=>r.code===c);
+const idle=async s=>{for(let i=0;i<1000&&s.running;i++)await new Promise(r=>setTimeout(r,2));assert(!s.running);};
+for(const code of ['SPXID4431','ID4431'])assert.equal(erp.resolveAttribution({records:[]},code).marketplace,'Shopee');
+for(const code of ['JY4431','JX4431','JDCV4431','SX4431','X4431'])assert.equal(erp.resolveAttribution({records:[]},code).marketplace,'TikTok Shop');
+for(const code of ['JDCV4431','SX4431','X4431'])assert.equal(erp.resolveAttribution({records:[]},code).carrier,'');
+for(const code of ['OTHER4431','000443100','AB4431','  abc443  ']){const r=erp.resolveAttribution({records:[]},code);assert.equal(r.marketplace,'Lazada');assert.equal(r.carrier,'');assert.equal(r.cBasis,'unknown');assert.equal(r.mBasis,'prefix');}
+for(const code of ['','A','bad code','abc💥']){assert.equal(erp.resolveAttribution({records:[]},code).marketplace,'');assert.equal(erp.recordAutoERP(store,code,'pengiriman').kind,'error');}
+console.log('PASS Shopee and listed TikTok exceptions, normalized remaining valid resi default Lazada; invalid values rejected and no invented courier');
+const baseline=erp.todayScans(db(),new Date(),'Lazada').length;
+let out=erp.recordAutoERP(store,'  abc443scan  ','pengiriman','Kamera');assert.equal(out.kind,'success');await idle(store);
+assert.equal(find('ABC443SCAN').marketplace,'Lazada');assert.equal(find('ABC443SCAN').carrier,'');assert.equal(erp.todayScans(db(),new Date(),'Lazada').length,baseline+1);
+const beforeEvents=db().events.length,beforeCount=db().records.length,beforeDaily=erp.todayScans(db()).length;
+out=erp.recordAutoERP(store,'ABC443SCAN','pengiriman','Kamera');assert.equal(out.kind,'duplicate');assert.equal(db().events.length,beforeEvents);assert.equal(db().records.length,beforeCount);assert.equal(erp.todayScans(db()).length,beforeDaily);assert.equal(store.state.queue.length,0);
+assert.equal(erp.recordAutoERP(store,'ABC443SCAN','gudang').kind,'success');await idle(store);assert.equal(erp.bucket(find('ABC443SCAN')),'ready');assert.equal(erp.todayScans(db()).length,beforeDaily);
+console.log('PASS accepted Lazada scan updates daily count once; duplicate keeps event/parcel/count unchanged and warehouse changes only operational status');
+for(const [market,mBasis] of [['Shopee','saved'],['TikTok Shop','manual'],['','manual']]){const r=erp.resolveAttribution({records:[{code:'OTHER443OVERRIDE',marketplace:market,mBasis,carrier:'JNE',cBasis:'manual'}]},'OTHER443OVERRIDE');assert.equal(r.marketplace,market);assert.equal(r.carrier,'JNE');}
+assert.equal(erp.resolveAttribution({records:[{code:'OTHER443JNT',marketplace:'',mBasis:'unknown',carrier:'J&T Express',cBasis:'manual'}]},'OTHER443JNT').marketplace,'TikTok Shop');
+assert.equal(erp.recordERP(store,'MANUAL443','pengiriman','Shopee','JNE').kind,'success');await idle(store);assert.equal(erp.recordAutoERP(store,'MANUAL443','pengiriman').attribution.marketplace,'Shopee');
+erp.correctAttribution(store,'ABC443SCAN','','');await idle(store);assert.equal(erp.recordAutoERP(store,'ABC443SCAN','pengiriman').attribution.marketplace,'');assert.equal(find('ABC443SCAN').marketplace,'');
+console.log('PASS exact saved/imported or manual marketplace and explicit unknown override Lazada default; manual scan and saved J&T routing preserved');
+const t=new Date(Date.now()-4000).toISOString();store.stage({code:'OLDUNKNOWN443',status:'retur',note:'keep',created:t,updated:t},{id:crypto.randomUUID(),code:'OLDUNKNOWN443',status:'retur',at:t,action:life.actions.retur_diterima,source:erp.sourceFor('Kamera','','',{mBasis:'unknown',cBasis:'unknown'})},null);await idle(store);
+const receipt=find('OLDUNKNOWN443').receivedAt,oldCount=db().records.length,oldDaily=erp.todayScans(db()).length;
+out=erp.recordAutoERP(store,'OLDUNKNOWN443','retur_diterima');assert.equal(out.kind,'duplicate');assert.equal(find('OLDUNKNOWN443').marketplace,'Lazada');assert.equal(find('OLDUNKNOWN443').receivedAt,receipt);assert.equal(find('OLDUNKNOWN443').note,'keep');assert.equal(db().records.length,oldCount);assert.equal(erp.todayScans(db()).length,oldDaily);await idle(store);
+const once=db().events.length;assert.equal(erp.recordAutoERP(store,'OLDUNKNOWN443','retur_diterima').kind,'duplicate');assert.equal(db().events.length,once);
+console.log('PASS intentional re-scan of legacy unclassified resi adds metadata once without extra intake/parcel or changing physical receipt/history');
+const csv=wf.csvPreview('nomor_resi\nJDCVCSV443\nSXCSV443\nXCSV443\nSPXIDCSV443\nOTHERCSV443\nOTHERCSV443','pengiriman'),results=[];
+for(const row of csv.rows){results.push(wf.executeCSVRow(store,row,'pengiriman',{autoDetect:true}).kind);await idle(store);}assert.deepEqual(results,['success','success','success','success','success','duplicate']);assert.equal(find('OTHERCSV443').marketplace,'Lazada');assert.equal(find('JDCVCSV443').marketplace,'TikTok Shop');assert.equal(find('SPXIDCSV443').marketplace,'Shopee');
+const backup=life.projectDatabase(validateBackup(JSON.parse(JSON.stringify(db()))));assert.equal(backup.records.find(r=>r.code==='OTHERCSV443').marketplace,'Lazada');assert.equal(backup.records.find(r=>r.code==='ABC443SCAN').marketplace,'');
+const second=new CloudStore();await second.sync();assert.equal(second.getSnapshot().db.records.find(r=>r.code==='OTHERCSV443').marketplace,'Lazada');assert.equal(second.getSnapshot().db.records.find(r=>r.code==='OLDUNKNOWN443').receivedAt,receipt);
+const app=await read('App.jsx');assert(app.includes('Selain aturan Shopee/TikTok → Lazada'));assert(app.includes('ResiTrack ERP v4.4.3'));assert(!app.includes('Tes bunyi'));assert(!app.includes('Bunyi aktif'));
+console.log('PASS mixed CSV routes rows independently; simulated cloud reload, second device and backup retain classification; sound/camera controls unchanged');
+console.log('v4.4.3 simulations only. No live database migration, actual phone camera/audio test, login test, Binderbyte call or real two-phone test performed.');

@@ -1,0 +1,21 @@
+PASS login, first cloud write and preservation of old device data
+PASS two-phone download and optimistic conflict detection without overwriting another phone
+PASS persistent offline queue, reload and retry
+PASS interrupted record/event write retries idempotently
+PASS additive migration and original history time retained in event source
+PASS multi-page loading beyond Supabase default row limit
+PASS cache isolation and per-user request filters
+PASS session refresh path
+All mock-server tests passed. Live Supabase authentication/RLS and two physical devices still require user verification.
+PASS physical return accepted without shipment; later Excel links same code without reverting status or receipt timestamp
+PASS Excel-before-return and cancellation-before-Excel preserve their independent facts
+PASS concurrent shipment import and physical-return creation on two phone simulations merge without lost facts
+PASS note edits, backup round trip, legacy schema constraints and cancellation/received separation
+PASS CSV quoted fields, leading zeros, column detection, duplicates and scientific-notation rejection
+PASS v3 receipt retries are idempotent; all lifecycle integration tests passed
+PASS Shopee and listed TikTok exceptions, normalized remaining valid resi default Lazada; invalid values rejected and no invented courier
+PASS accepted Lazada scan updates daily count once; duplicate keeps event/parcel/count unchanged and warehouse changes only operational status
+PASS exact saved/imported or manual marketplace and explicit unknown override Lazada default; manual scan and saved J&T routing preserved
+PASS intentional re-scan of legacy unclassified resi adds metadata once without extra intake/parcel or changing physical receipt/history
+PASS mixed CSV routes rows independently; simulated cloud reload, second device and backup retain classification; sound/camera controls unchanged
+v4.4.3 simulations only. No live database migration, actual phone camera/audio test, login test, Binderbyte call or real two-phone test performed.

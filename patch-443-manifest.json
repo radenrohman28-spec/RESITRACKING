@@ -1,0 +1,14 @@
+{
+  "version": "4.4.3",
+  "files": {
+    "LAZADA-V4.4.3.md": "4529112320f6e1f8b9f6368fab2817829ed524173fdf77911cd9d4967bdab7a6",
+    "app-source/App.jsx": "de7fa6fd208cf2a3a6c44778465a1d965280e7a7aac9e981cf49ee49b1c641a1",
+    "app-source/CloudUI.jsx": "f0f02f33b2ee210d4d812dc1a31232ae08c44d4632e6977335f1892ec953919b",
+    "app-source/erp.js": "4b4c63139e12988244d1f59bd59411572d9f25667ab0075e41f89aa66e2abb6d",
+    "assets/index-CPFFZDeI.js": "367d01bf2c9461e6910a39d8019e0a45c60dc2bafdaf978a3d4dbd46df5c4d8a",
+    "assets/index-CoKDUPFq.css": "d83049fdef8b75ecd9e27fe23e95b1d6e61551e2f036f7782fec7fc39acace66",
+    "index.html": "48b9288500a92e48930423c66ac7a8cac373d8e974fb01e343c6bd07c3d9562c",
+    "verification/lazada443-results.txt": "0ee1d405c0a596997488ecce9b0f1841a7bf1a4b4388c00564fd6863e45ed80a",
+    "verification/resitracking-lazada443.test.mjs": "063404fd1c17b33b789c89126d97fea119362dac4eff3afdfe9d39d64ed6dc2c"
+  }
+}
