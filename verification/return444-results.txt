@@ -1,0 +1,5 @@
+PASS local scan dates/midnight, original restored time, duplicate resi/day suppression, physical-vs-report separation, legacy receipt fallback, archive history and no fabricated scan from latest edit/tracking
+PASS preview/export includes selected scope, excludes customer notes/identity and warns pending cloud; 307-waybill WhatsApp parts keep every row exactly once with encoded URLs
+PASS complete TXT file sharing, correct filename, cancellation without fallback send, unsupported/failed sharing explicit; no real WhatsApp message or network call
+PASS user-triggered share preview, full list not only visible page, read-only/empty guards, owner-keyed reset and untouched scanner/audio/data
+v4.4.4 mocked tests passed; physical WhatsApp chooser/send, HP camera/audio and live two-phone sync not verified. No messages were sent.
