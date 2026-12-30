@@ -1,0 +1,6 @@
+PASS Retur automatically routes camera/Enter/paste and CSV despite prior manual mode; circled hints/settings absent from Retur branch, camera options removed, handoff/history/audio retained
+PASS delayed native capability detection cannot hold camera permission/visible preview or block closing
+PASS decoder download failure leaves preview alive and decoder-only retry succeeds without reopening camera or refreshing page
+PASS one bounded automatic reattach/play retries a stalled preview on the same stream rather than requesting refreshes
+PASS automatic shop rules and saved/manual corrections remain intact; no provider reactivation or account-data migration
+v4.4.7 camera/UI checks are simulations. Safari/iPhone hardware timing, real camera barcode focus, speaker output and WhatsApp delivery remain unverified.

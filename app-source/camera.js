@@ -1,96 +1,132 @@
-// Camera access stays on-device; no video or photo is uploaded.
-const SCRIPT='resitracking-camera-library';
-let loading,activeCamera=null;
+// On-device preview first. Barcode decoding never owns or reopens the camera.
+let loading=null,activeCamera=null;
+const DECODERS=['https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js','https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js'];
 export function cameraMessage(error){
  const name=error?.name||'',text=String(error?.message||error||'');
- if(name==='NotAllowedError'||name==='PermissionDeniedError'||/permission|notallowed/i.test(text))return 'Izin kamera ditolak. Ketuk ikon pengaturan situs di sebelah alamat browser → Izin → Kamera → Izinkan. Lalu tekan Coba lagi. Jika dibuka dari WhatsApp, buka tautannya di Chrome atau Safari.';
- if(name==='NotFoundError'||name==='DevicesNotFoundError')return 'Kamera tidak ditemukan. Pastikan HP memiliki kamera atau gunakan scanner / ketikan.';
- if(name==='NotReadableError'||name==='TrackStartError'||/could not start video/i.test(text))return 'Kamera sedang digunakan aplikasi lain. Tutup kamera, panggilan video, atau tab pemindai lain, lalu coba lagi.';
- if(name==='OverconstrainedError')return 'Kamera yang dipilih tidak tersedia. Pilih kamera lain atau gunakan pilihan Otomatis.';
- if(name==='PlaybackError')return 'Tampilan kamera belum berjalan. Ketuk Coba lagi. Gunakan Chrome/Safari langsung dan tutup kamera aplikasi lain.';
- if(name==='SecurityError')return 'Akses kamera dibatasi browser. Buka tautan aplikasi langsung di Chrome/Safari, bukan di dalam aplikasi lain.';
- return text||'Kamera belum dapat dibuka. Periksa izin kamera, lalu coba lagi.';
+ if(name==='NotAllowedError'||name==='PermissionDeniedError'||/permission|notallowed/i.test(text))return 'Izin kamera belum diberikan. Izinkan Kamera untuk situs ini, lalu ketuk Coba lagi.';
+ if(name==='NotFoundError'||name==='DevicesNotFoundError')return 'Kamera tidak ditemukan. Gunakan scanner atau ketik resi.';
+ if(name==='NotReadableError'||name==='TrackStartError')return 'Kamera sedang digunakan aplikasi lain. Tutup kamera atau tab pemindai lain, lalu Coba lagi.';
+ if(name==='OverconstrainedError')return 'Kamera yang diminta belum tersedia. Ketuk Coba lagi.';
+ return text||'Kamera belum dapat dibuka. Ketuk Coba lagi.';
 }
-export function scanBox(width,height){return {width:Math.max(50,Math.floor(Math.min(width*0.9,600))),height:Math.max(50,Math.floor(Math.min(height*0.55,240)))};}
-export function loadCameraLibrary(){
- if(globalThis.Html5Qrcode)return Promise.resolve(globalThis);
+export function scanBox(width,height){return {width:Math.max(50,Math.floor(Math.min(width*.9,600))),height:Math.max(50,Math.floor(Math.min(height*.55,240)))};}
+export function loadBarcodeDecoder(){
+ if(globalThis.ZXing?.MultiFormatReader)return Promise.resolve(globalThis.ZXing);
  if(loading)return loading;
- loading=new Promise((resolve,reject)=>{
-  document.getElementById(SCRIPT)?.remove();
-  const script=document.createElement('script');script.id=SCRIPT;script.src='https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js';script.async=true;
-  let done=false;const timer=setTimeout(()=>finish(Error('Pemindai kamera terlalu lama dimuat. Periksa internet, lalu Coba lagi.')),20000);
-  function finish(error){if(done)return;done=true;clearTimeout(timer);script.onload=script.onerror=null;if(error){script.remove();loading=null;reject(error);}else resolve(globalThis);}
-  script.onload=()=>finish(globalThis.Html5Qrcode?null:Error('Pemindai kamera tidak berhasil dimuat. Coba lagi.'));
-  script.onerror=()=>finish(Error('Pemindai kamera gagal dimuat. Periksa internet, lalu Coba lagi.'));document.head.appendChild(script);
- });return loading;
+ loading=(async()=>{
+  for(const url of DECODERS){try{return await new Promise((resolve,reject)=>{
+   const script=document.createElement('script');script.src=url;script.async=true;let done=false;
+   const finish=error=>{if(done)return;done=true;clearTimeout(timer);script.onload=script.onerror=null;if(error){script.remove();reject(error);}else resolve(globalThis.ZXing);};
+   const timer=setTimeout(()=>finish(Error('Pemindai belum selesai dimuat.')),8000);
+   script.onload=()=>finish(globalThis.ZXing?.MultiFormatReader?null:Error('Pemindai belum tersedia.'));
+   script.onerror=()=>finish(Error('Pemindai belum dapat dimuat.'));document.head.appendChild(script);
+  });}catch{}}
+  throw Error('Kamera sudah terbuka, tetapi pemindai belum termuat. Periksa internet lalu ketuk Coba pemindai lagi.');
+ })().catch(error=>{loading=null;throw error;});return loading;
 }
-// Serializes camera stop/start, including close while permission prompt is open.
+// Kept as a loader alias for code importing the old helper, not a second camera owner.
+export const loadCameraLibrary=loadBarcodeDecoder;
+export async function nativeDetector(){
+ const Detector=globalThis.BarcodeDetector;if(!Detector)return null;let timer;
+ try{const supported=typeof Detector.getSupportedFormats==='function'?await Promise.race([Detector.getSupportedFormats(),new Promise(resolve=>{timer=setTimeout(()=>resolve([]),800);})]):['code_128','code_39','itf','qr_code'];
+ const formats=['code_128','code_39','code_93','itf','ean_13','ean_8','upc_a','upc_e','codabar','qr_code','data_matrix','pdf417'].filter(f=>supported.includes(f));
+ return formats.includes('code_128')?new Detector({formats}):null;}catch{return null;}finally{clearTimeout(timer);}
+}
+export function prepareCamera(){if(!globalThis.BarcodeDetector)loadBarcodeDecoder().catch(()=>{});}
+function stopStream(stream){for(const track of stream?.getTracks?.()||[])try{track.stop();}catch{}}
 export class CameraSession{
- constructor({elementId,load=loadCameraLibrary,onResult=()=>{},onState=()=>{},onCameras=()=>{}}){this.previous=activeCamera?activeCamera.close():Promise.resolve();activeCamera=this;this.elementId=elementId;this.load=load;this.onResult=onResult;this.onState=onState;this.onCameras=onCameras;this.closed=false;this.scanner=null;this.started=false;this.stopping=null;this.pending=null;this.native=null;this.cancelled=new Promise(resolve=>{this.cancelStart=resolve;});}
- async stop(){if(this.stopping)return this.stopping;this.stopping=(async()=>{const native=this.native;this.native=null;if(native){clearTimeout(native.timer);stopStream(native.stream);if(native.video){try{native.video.pause();}catch{}native.video.srcObject=null;native.video.remove();}}const q=this.scanner;if(!q)return;if(this.started){try{await q.stop();}catch{}this.started=false;}try{q.clear();}catch{}this.scanner=null;})();try{await this.stopping;}finally{this.stopping=null;}}
- start(deviceId='',options={}){
-  const run=this.run(deviceId,options);this.pending=run;return run;
+ constructor({elementId,load=loadBarcodeDecoder,onResult=()=>{},onState=()=>{},onCameras=()=>{}}){
+  this.previous=activeCamera?activeCamera.close():Promise.resolve();activeCamera=this;
+  Object.assign(this,{elementId,load,onResult,onState,onCameras,closed:false,native:null,options:{},decoderTask:null});
+  this.cancelled=new Promise(resolve=>{this.cancelStart=resolve;});
  }
- async run(deviceId,options={}){
+ emit(state,text){if(!this.closed)this.onState(state,text);}
+ start(deviceId='',options={}){this.options=options;return this.run(deviceId);}
+ async acquire(constraints){const request=navigator.mediaDevices.getUserMedia({audio:false,video:constraints});request.then(stream=>{if(this.closed)stopStream(stream);},()=>{});return Promise.race([request,this.cancelled]);}
+ async run(deviceId){
   let watchdog;try{
    await this.previous;if(this.closed)return;
-   if(globalThis.isSecureContext===false)throw Error('Kamera hanya bisa dibuka melalui HTTPS. Buka alamat aplikasi GitHub Pages di Chrome atau Safari.');
-   if(!globalThis.navigator?.mediaDevices?.getUserMedia)throw Error('Browser ini belum menyediakan akses kamera. Buka aplikasi langsung di Chrome atau Safari, bukan di browser dalam WhatsApp.');
-   this.onState('loading','Membuka kamera. Pilih Izinkan saat browser bertanya.');
-   watchdog=setTimeout(()=>{if(!this.closed)this.onState('waiting','Masih menunggu izin kamera atau pemindai. Periksa pertanyaan izin browser; Anda dapat menutup lalu mencoba lagi.');},12000);
-   const detector=options.compatibility?null:await nativeDetector();if(this.closed)return;
-   if(detector){await this.runNative(deviceId,detector,()=>clearTimeout(watchdog));return;}
-   this.onState('loading','Menyiapkan pemindai kompatibel. Memerlukan internet; pilih Izinkan saat kamera diminta.');
-   const lib=await this.load();if(this.closed)return;
-   const names=['CODE_128','CODE_39','CODE_93','ITF','EAN_13','EAN_8','UPC_A','UPC_E','CODABAR','QR_CODE','DATA_MATRIX','PDF_417'];
-   const formats=names.map(n=>lib.Html5QrcodeSupportedFormats?.[n]).filter(n=>typeof n==='number');
-   const q=this.scanner=new lib.Html5Qrcode(this.elementId,{verbose:false,...(formats.length?{formatsToSupport:formats}:{})});
-   const config={fps:10,aspectRatio:1.45,disableFlip:false};
-   const found=(text,result)=>{if(!this.closed)this.onResult(text,result);};
-   try{await q.start(deviceId?{deviceId:{exact:deviceId}}:{facingMode:'environment'},config,found,()=>{});}
-   catch(e){if(this.closed){try{q.clear();}catch{}return;}if(!deviceId&&['OverconstrainedError','NotFoundError'].includes(e?.name)){await q.start({facingMode:'user'},config,found,()=>{});}else throw e;}
-   this.started=true;if(this.closed){await this.stop();return;}
-   clearTimeout(watchdog);this.onState('ready','Kamera aktif. Arahkan satu barcode resi ke tengah bingkai.');
-   try{const cameras=await lib.Html5Qrcode.getCameras();if(!this.closed)this.onCameras(cameras||[]);}catch{}
-  }catch(e){if(!this.closed)this.onState('error',cameraMessage(e));if(this.native||(this.scanner&&!this.started))await this.stop();}finally{clearTimeout(watchdog);}
+   if(globalThis.isSecureContext===false)throw Error('Kamera memerlukan HTTPS. Buka alamat aplikasi di Chrome atau Safari.');
+   if(!globalThis.navigator?.mediaDevices?.getUserMedia)throw Error('Buka aplikasi langsung di Chrome atau Safari untuk memakai kamera.');
+   this.emit('loading','Membuka kamera… Pilih Izinkan bila diminta.');
+   watchdog=setTimeout(()=>this.emit('waiting','Menunggu izin kamera dari browser…'),10000);
+   // Start capture before waiting for native feature detection or decoder downloads.
+   let stream;try{stream=await this.acquire(deviceId?{deviceId:{exact:deviceId}}:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}});}
+   catch(error){if(this.closed)return;if(!deviceId&&['OverconstrainedError','NotFoundError'].includes(error?.name))stream=await this.acquire({facingMode:{ideal:'user'}});else throw error;}
+   clearTimeout(watchdog);if(!stream||this.closed){stopStream(stream);return;}
+   const native=this.native={stream,video:null,timer:null,reader:null,canvas:null,cleanups:[]};
+   const host=document.getElementById(this.elementId);if(!host)throw Error('Area kamera belum siap. Tutup lalu buka kamera.');
+   const video=native.video=document.createElement('video');
+   video.muted=true;video.defaultMuted=true;video.autoplay=true;video.playsInline=true;
+   for(const name of ['playsinline','webkit-playsinline','muted','autoplay'])video.setAttribute(name,'');
+   video.setAttribute('aria-label','Pratinjau kamera pemindai resi');host.appendChild(video);video.srcObject=stream;
+   const replay=()=>{if(!this.closed&&this.native===native&&video.paused)try{Promise.resolve(video.play()).catch(()=>{});}catch{}};
+   for(const event of ['loadedmetadata','canplay']){video.addEventListener?.(event,replay);native.cleanups.push(()=>video.removeEventListener?.(event,replay));}
+   await this.activate();
+   try{const devices=await navigator.mediaDevices.enumerateDevices?.();if(!this.closed)this.onCameras((devices||[]).filter(d=>d.kind==='videoinput').map(d=>({id:d.deviceId,label:d.label})));}catch{}
+  }catch(error){if(!this.closed)this.emit('error',cameraMessage(error));await this.stop();}finally{clearTimeout(watchdog);}
  }
- async runNative(deviceId,detector,onReady){
-   const native=this.native={stream:null,video:null,timer:null,failures:0};
-   const acquire=constraints=>{
-    const request=navigator.mediaDevices.getUserMedia({audio:false,video:constraints});
-    request.then(stream=>{if(this.closed)stopStream(stream);},()=>{});
-    return Promise.race([request,this.cancelled]);
-   };
-   let stream;
-   try{stream=await acquire(deviceId?{deviceId:{exact:deviceId}}:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}});}
-   catch(error){if(this.closed)return;if(!deviceId&&['OverconstrainedError','NotFoundError'].includes(error?.name))stream=await acquire({facingMode:{ideal:'user'}});else throw error;}
-   if(!stream||this.closed){stopStream(stream);return;}native.stream=stream;
-   const host=document.getElementById(this.elementId);if(!host)throw Error('Area kamera belum tersedia. Tutup kamera lalu buka lagi.');
-   const video=native.video=document.createElement('video');video.muted=true;video.autoplay=true;video.playsInline=true;video.setAttribute('playsinline','');video.setAttribute('muted','');video.setAttribute('autoplay','');video.srcObject=stream;host.appendChild(video);
-   let timer;try{await Promise.race([video.play(),this.cancelled,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Object.assign(Error('Video belum berjalan'),{name:'PlaybackError'})),12000);})]);}finally{clearTimeout(timer);}
-   if(this.closed){await this.stop();return;}onReady();this.onState('ready','Kamera HP aktif. Sejajarkan barcode dengan garis merah.');
+ async firstFrame(native,timeout=4500){
+  const video=native.video;let timer;const started=Date.now();
+  try{return await Promise.race([this.cancelled,new Promise(resolve=>{const check=()=>{
+   if(this.closed||this.native!==native)return resolve(false);
+   if(video.readyState>=2&&video.videoWidth>0&&video.videoHeight>0)return resolve(true);
+   if(Date.now()-started>=timeout)return resolve(false);timer=setTimeout(check,60);
+  };check();})]);}finally{clearTimeout(timer);}
+ }
+ async activate(){
+  const native=this.native;if(!native||this.closed)return;
+  // play() is called synchronously when this method is invoked from a real tap.
+  let playback;try{playback=Promise.resolve(native.video.play());playback.catch(()=>{});}catch{this.emit('blocked','Ketuk Aktifkan kamera untuk menampilkan gambar.');return;}
+  this.emit('loading','Menampilkan kamera…');
+  let timer;try{await Promise.race([playback,this.cancelled,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('playback timeout')),4500);})]);}
+  catch{if(!this.closed)this.emit('blocked','Ketuk Aktifkan kamera. Tidak perlu memuat ulang halaman.');return;}finally{clearTimeout(timer);}
+  if(this.closed)return;
+  let ready=await this.firstFrame(native);
+  // One automatic reattach/replay repairs a stalled iOS preview without another camera request.
+  if(!ready&&!this.closed){native.video.srcObject=null;native.video.srcObject=native.stream;try{Promise.resolve(native.video.play()).catch(()=>{});}catch{}ready=await this.firstFrame(native);}
+  if(!ready||this.closed){if(!this.closed)this.emit('blocked','Gambar belum berjalan. Ketuk Aktifkan kamera, tanpa refresh halaman.');return;}
+  this.emit('preview','Kamera terbuka · menyiapkan pembaca barcode…');
+  this.startDecoder();
+ }
+ startDecoder(){if(this.closed||!this.native||this.decoderTask)return this.decoderTask;this.decoderTask=this.decodeLoop().finally(()=>{this.decoderTask=null;});return this.decoderTask;}
+ async decodeLoop(){
+  const native=this.native;if(!native||this.closed)return;let detector=null,reader=null,failures=0;
+  try{
+   if(!this.options.compatibility)detector=await Promise.race([nativeDetector(),this.cancelled]);
+   if(this.closed||this.native!==native)return;
+   if(!detector)reader=await this.compatibleReader(native);
+   if(this.closed||this.native!==native)return;
+   this.emit('ready','Kamera aktif');
    const read=async()=>{
     if(this.closed||this.native!==native)return;
-    if(!document.hidden&&video.readyState>=2){
-     try{const found=await detector.detect(video);native.failures=0;for(const result of found){if(this.closed||this.native!==native)break;if(result.rawValue)this.onResult(result.rawValue,result);}}
-     catch{native.failures++;if(native.failures>=5){this.onState('error','Pemindai bawaan HP tidak dapat membaca gambar. Pilih Gunakan pemindai kompatibel.');await this.stop();return;}}
+    const video=native.video;
+    if(!document.hidden&&video.readyState>=2&&video.videoWidth>0){
+     try{
+      let results;
+      if(detector)results=await detector.detect(video);
+      else{const canvas=native.canvas||(native.canvas=document.createElement('canvas')),width=Math.min(video.videoWidth,1280),height=Math.round(width*video.videoHeight/video.videoWidth);canvas.width=width;canvas.height=height;
+       const context=canvas.getContext('2d',{willReadFrequently:true});context.drawImage(video,0,0,width,height);const pixels=context.getImageData(0,0,width,height).data,luma=new Uint8ClampedArray(width*height);
+       for(let i=0,j=0;i<luma.length;i++,j+=4)luma[i]=(306*pixels[j]+601*pixels[j+1]+117*pixels[j+2])>>10;
+       const lib=native.lib,result=reader.decodeWithState(new lib.BinaryBitmap(new lib.HybridBinarizer(new lib.RGBLuminanceSource(luma,width,height))));results=result?[{rawValue:result.getText()}]:[];
+      }
+      failures=0;for(const result of results||[])if(!this.closed&&this.native===native&&result.rawValue)this.onResult(result.rawValue,result);
+     }catch(error){
+      // ZXing uses these exceptions for ordinary frames without a readable barcode.
+      if(detector&&++failures>=4){detector=null;this.emit('preview','Kamera tetap aktif · menyesuaikan pemindai…');try{reader=await this.compatibleReader(native);if(this.closed)return;this.emit('ready','Kamera aktif');}catch(e){this.emit('decoder-error',e.message);return;}}
+      else if(!detector&&!['NotFoundException','ChecksumException','FormatException'].some(name=>(typeof native.lib?.[name]==='function'&&error instanceof native.lib[name])||error?.name===name)){this.emit('decoder-error','Pemindai belum berhasil. Ketuk Coba pemindai lagi.');return;}
+     }
     }
-    if(!this.closed&&this.native===native)native.timer=setTimeout(read,160);
+    if(!this.closed&&this.native===native)native.timer=setTimeout(read,detector?140:240);
    };native.timer=setTimeout(read,0);
-   try{const cameras=await navigator.mediaDevices.enumerateDevices?.();if(!this.closed)this.onCameras((cameras||[]).filter(c=>c.kind==='videoinput').map(c=>({id:c.deviceId,label:c.label})));}catch{}
+  }catch(error){if(!this.closed)this.emit('decoder-error',error.message||'Pemindai belum termuat. Ketuk Coba pemindai lagi.');}
  }
- async close(){this.closed=true;this.cancelStart?.(null);if(this.pending)try{await this.pending;}catch{}await this.stop();if(activeCamera===this)activeCamera=null;}
+ async compatibleReader(native){
+  const lib=await Promise.race([this.load(),this.cancelled]);if(!lib||this.closed||this.native!==native)return null;
+  const hints=new Map(),formats=['CODE_128','CODE_39','CODE_93','ITF','EAN_13','EAN_8','UPC_A','UPC_E','CODABAR','QR_CODE','DATA_MATRIX','PDF_417'].map(k=>lib.BarcodeFormat[k]).filter(v=>v!==undefined);
+  hints.set(lib.DecodeHintType.POSSIBLE_FORMATS,formats);hints.set(lib.DecodeHintType.TRY_HARDER,true);
+  const reader=new lib.MultiFormatReader();reader.setHints(hints);native.lib=lib;native.reader=reader;return reader;
+ }
+ async stop(){const native=this.native;this.native=null;if(!native)return;clearTimeout(native.timer);for(const remove of native.cleanups||[])remove();stopStream(native.stream);try{native.reader?.reset();native.video?.pause();}catch{}if(native.video){native.video.srcObject=null;native.video.remove();}}
+ async close(){if(this.closed)return;this.closed=true;this.cancelStart(null);await this.stop();if(activeCamera===this)activeCamera=null;}
 }
-
-function stopStream(stream){for(const track of stream?.getTracks?.()||[])try{track.stop();}catch{}}
-// Prefer the phone's built-in decoder when it supports shipping barcode formats.
-// Browsers without it (including many iPhones) keep the pinned compatible decoder.
-export async function nativeDetector(){
- const Detector=globalThis.BarcodeDetector;if(!Detector)return null;
- let timer;try{
-  const supported=typeof Detector.getSupportedFormats==='function'?await Promise.race([Detector.getSupportedFormats(),new Promise(resolve=>{timer=setTimeout(()=>resolve([]),1500);})]):['code_128','code_39','itf','qr_code'];
-  const formats=['code_128','code_39','code_93','itf','ean_13','ean_8','upc_a','upc_e','codabar','qr_code','data_matrix','pdf417'].filter(f=>supported.includes(f));
-  if(!formats.includes('code_128'))return null;return new Detector({formats});
- }catch{return null;}finally{clearTimeout(timer);}
-}
-export function prepareCamera(){nativeDetector().then(detector=>{if(!detector)loadCameraLibrary().catch(()=>{});}).catch(()=>{});}

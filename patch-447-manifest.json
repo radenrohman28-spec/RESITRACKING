@@ -1,0 +1,17 @@
+{
+  "version": "4.4.7",
+  "files": {
+    "SIMPLER-RETUR-CAMERA-V4.4.7.md": "7548a9613b93e6b82add2aa64dc6694531c29665a49934aad67b1ce92c231645",
+    "app-source/App.jsx": "dfd330bcd7f15b854a3c254aa2dea358afd8855ac875af408aa84680d5f4f3c8",
+    "app-source/CameraScanner.jsx": "493257b7ab17d78cbd6e38e8617e03a7bd1e0e9216cdbc704dcc0c016a1e632c",
+    "app-source/CloudUI.jsx": "71ac28780099dafcdb639531d3d6683889ff9b64662de0f25705318587d01677",
+    "app-source/camera.js": "f74e33a987fc4471fa89f7c486e0bf1e9dc94497e2253747b577ff7c79e4ceb5",
+    "assets/index-BU1tE2Pm.css": "80da1575178f7541c7c4501869c2adbea5c38586e98881158790524175e1ae59",
+    "assets/index-Bi44i6R0.js": "cc19a06e9e0a11f3fa8ceb450815ced1bdd6ea827bffd34c5f30f61b37259642",
+    "index.html": "8a4e650ca5ef1abf7159b7c37f6cd1318c8b2477bf7f95579c493c3aca4fdb67",
+    "verification/resitracking-decoder447.test.mjs": "c56610f6a334f993ce59253ab8b14ba6261f21e35922bd831c6e9f3d99b62668",
+    "verification/resitracking-simple447.test.mjs": "eae0113f9d3a940f440ef6250f08827d86408c2c6bf90f1bad405e555723dbca",
+    "verification/simple447-real-decoder.txt": "3307fe145c7661bba6b9bd13114ade7a701eafb64a349e8053d2b7080447793e",
+    "verification/simple447-simple447.txt": "941cad9e55744205e6d47522de48d34be7a3b68c67fae669b731edfc7dcb7490"
+  }
+}

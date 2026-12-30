@@ -1,0 +1,3 @@
+PASS actual pinned ZXing 0.21.3 UMD API, minified no-barcode exception handling and real QR matrix decoding using production luminance pipeline
+PASS actual CODE_128 shipping-waybill image decoding (start B, content, checksum, stop and quiet zones) through pinned decoder
+This checks software/pixel decoding, not Safari camera permission, startup speed, physical barcode focus or real phone hardware.
