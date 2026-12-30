@@ -17,7 +17,16 @@ export function returnScanRows(db,{day='',kind='retur_diterima',returnBatch=''}=
  if(kind==='retur_diterima')for(const r of records.values())if(!receiptEvents.has(r.code)&&valid(r.code)&&localDay(r.receivedAt))candidates.push({record:r,at:r.receivedAt,meta:{returnCourier:r.returnCourier,returnBatch:r.returnBatch,returnStartedAt:r.returnStartedAt},eventId:''});
  const unique=new Map();
  for(const {record:r,at,meta={},eventId=''} of candidates){const scannedDay=localDay(at);if(day&&scannedDay!==day)continue;const key=scannedDay+'|'+r.code,old=unique.get(key);if(!old||Date.parse(at)<Date.parse(old.scannedAt)||(at===old.scannedAt&&String(eventId).localeCompare(old.eventId)<0))unique.set(key,{code:r.code,marketplace:r.marketplace||'Belum diketahui',scannedAt:at,day:scannedDay,kind,eventId,returnCourier:kind==='retur_diterima'?meta.returnCourier||'':'',returnBatch:kind==='retur_diterima'?meta.returnBatch||'':'',returnStartedAt:kind==='retur_diterima'?meta.returnStartedAt||'':''});}
- return [...unique.values()].filter(row=>!returnBatch||(returnBatch==='unassigned'?!row.returnBatch:row.returnBatch===returnBatch)).sort((a,b)=>Date.parse(a.scannedAt)-Date.parse(b.scannedAt)||a.code.localeCompare(b.code));
+ return [...unique.values()].filter(row=>!returnBatch||(returnBatch==='unassigned'?!row.returnBatch:row.returnBatch===returnBatch)).sort((a,b)=>Date.parse(b.scannedAt)-Date.parse(a.scannedAt)||a.code.localeCompare(b.code));
+}
+// Operational return lists use the same accepted scan time as dated history.
+// Do not promote an old parcel just because its note/marketplace was edited.
+export function newestReturnRecords(records,events=[],kind='retur'){
+ const times=new Map();for(const row of returnScanRows({records,events},{kind}))if(!times.has(row.code))times.set(row.code,row.scannedAt);
+ const stamp=r=>Number.isFinite(Date.parse(r.returnScannedAt))?Date.parse(r.returnScannedAt):-Infinity;
+ return records.map(r=>({...r,returnScannedAt:times.get(r.code)||''})).sort((a,b)=>{
+  const ta=stamp(a),tb=stamp(b);return ta===tb?a.code.localeCompare(b.code):ta>tb?-1:1;
+ });
 }
 const oneLine=value=>String(value||'').replace(/[\r\n\t\u0000-\u001f\u007f]/g,' ').slice(0,80);
 export function returnShareText(rows,{day='',kind='retur_diterima',part=0,parts=1,offset=0,total=rows.length,pending=0}={}){
@@ -28,7 +37,7 @@ export function returnShareText(rows,{day='',kind='retur_diterima',part=0,parts=
  if(parts>1)title.push('Bagian '+(part+1)+'/'+parts+' · '+rows.length+' baris di bagian ini');
  title.push('Marketplace mengikuti data tersimpan saat dibagikan.');
  if(pending>0)title.push('Catatan: ada perubahan lokal akun yang masih menunggu sinkronisasi cloud.');
- const lines=rows.map((r,i)=>(offset+i+1)+'. '+oneLine(r.code)+' | '+oneLine(r.marketplace)+' | '+new Date(r.scannedAt).toLocaleString('id-ID',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})+(kind==='retur_diterima'?' | Pembawa: '+oneLine(r.returnCourier||'Belum dicatat'):''));
+ const lines=rows.map((r,i)=>(offset+i+1)+'. '+oneLine(r.code)+' | '+oneLine(r.marketplace)+' | '+new Date(r.scannedAt).toLocaleString('id-ID',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'})+(kind==='retur_diterima'?' | Pembawa: '+oneLine(r.returnCourier||'Belum dicatat'):''));
  return [...title,'',...lines].join('\n');
 }
 // Explicit numbered parts keep WhatsApp URLs short; never silently omit any resi.

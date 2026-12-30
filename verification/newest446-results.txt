@@ -1,0 +1,5 @@
+PASS physical and reported returns newest-first by full date/time, including same-minute seconds, previous-day boundary and named-handoff/date filters; frozen input unchanged
+PASS metadata edits/provider archives and same-day duplicate receipts do not promote old scans; operational lists use scan times, missing times last and imported events keep original chronology
+PASS deterministic equal-time ordering, newly accepted scan rises to top immediately, sorting precedes pagination and full WhatsApp/TXT export preserves new order without lost rows
+PASS both Retur lists wired to accepted scan chronology with visible seconds; courier/duplicate/hidden-audio/no-tracking behavior unchanged
+v4.4.6 is a read-only ordering/display change. Tests are simulated; physical HP/WhatsApp and live cloud synchronization are not verified. No parcel data, backend or messages changed.
