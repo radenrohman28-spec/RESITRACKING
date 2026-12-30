@@ -1,0 +1,77 @@
+name: Install ResiTrack 4.4.6 newest return scans first
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/install-return-order-v446.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency:
+  group: resitracking-cloud-deploy
+  cancel-in-progress: false
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download tested read-only return-order patch
+        env:
+          ARCHIVE_URL: 'https://storage.googleapis.com/chatnow-production-workspace/chat-artifacts/ywDcEaECbjY3t7Oi4zbNBgyAdQ23/01A288A9-3372-71CF-B415-2BC29ADF11EA/01A2C7E0-C0AD-7C0B-9514-C5A272006C3B/resitracking.zip?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=1020368118318-compute%40developer.gserviceaccount.com%2F20261230%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Date=20261230T165807Z&X-Goog-Expires=3600&X-Goog-SignedHeaders=host&X-Goog-Signature=7fd759e37d9639b70deed72e8eeabde438933c00f2906958e6f15265e9b5c05c0a3fa3f27d6a8f1f1f18736b961d77ba969ccd481eafff987714390cea15af7239acf15ad6601414aeca0ad29ebc6c1db05b01afbc25d85d2d761557819f0bf9d558c26bc7b109bdda4338ef1bb371e99bacbee9923795831d9d1447d98452b6ad4c5bfdae8d3726bec680365f91b4b11c248498bb2e50bd64dd0f96887e0404b97fd9d77cac3212bb3df45756ff58d68aed11315690fb8a027b3e2c545f1eb7f8d0a691030248bafc6b86dd07852025bc430dfaf42d35f2dc4ff90dcc50dd92dc725fa382e2220cfb938f5d9a8183a4998caa26e83e2545f671718161aeda72'
+        run: |
+          set -eu
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 "$ARCHIVE_URL" -o "$RUNNER_TEMP/return-order-v446.zip"
+      - name: Verify reviewed entry and all declared patch files
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+          from hashlib import sha256
+          import os,json,subprocess
+          expected_manifest='b52b50aa454b4c734bab4f860a9671195ab09788c8ae00337e899b0264f6abb6'
+          expected_entry='bb0cf132711d09db6ec375f4635ceeccc2e9a4becf0f6ab083b8939186c82d42'
+          previous=subprocess.check_output(['git','hash-object','index.html'],text=True).strip()
+          if previous!='be6883f2b02a1ffec7ad8c5c9ce7383a805eb434' and sha256(Path('index.html').read_bytes()).hexdigest()!=expected_entry:
+              raise SystemExit('Application changed since review; refusing to overwrite another update.')
+          with ZipFile(Path(os.environ['RUNNER_TEMP'])/'return-order-v446.zip') as z:
+              manifests=[n for n in z.namelist() if PurePosixPath(n).name=='patch-446-manifest.json']
+              if len(manifests)!=1: raise SystemExit('Unexpected archive layout')
+              raw=z.read(manifests[0])
+              if sha256(raw).hexdigest()!=expected_manifest: raise SystemExit('Manifest checksum mismatch')
+              manifest=json.loads(raw)
+              if manifest.get('version')!='4.4.6' or len(manifest.get('files',{}))!=12: raise SystemExit('Unexpected patch contents')
+              prefix=manifests[0][:-len('patch-446-manifest.json')]
+              files={}
+              for name,digest in manifest['files'].items():
+                  p=PurePosixPath(name)
+                  if p.is_absolute() or '..' in p.parts or not p.parts: raise SystemExit('Unsafe path')
+                  if name not in ['index.html','RETURN-ORDER-V4.4.6.md'] and p.parts[0] not in ['assets','app-source','verification']: raise SystemExit('Unexpected path')
+                  data=z.read(prefix+name)
+                  if sha256(data).hexdigest()!=digest: raise SystemExit('Checksum mismatch: '+name)
+                  files[name]=data
+              if sha256(files['index.html']).hexdigest()!=expected_entry: raise SystemExit('Entry mismatch')
+              files['patch-446-manifest.json']=raw
+              for name,data in files.items():
+                  p=Path(name);p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(data)
+                  print('Verified:',name,len(data),'bytes')
+          Path('.nojekyll').touch()
+          Path(os.environ['RUNNER_TEMP'],'return-order-v446-paths').write_text('\n'.join([*files,'.nojekyll'])+'\n')
+          PY
+      - name: Install web/source sorting patch only; no data or backend changes
+        run: |
+          set -eu
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add --pathspec-from-file="$RUNNER_TEMP/return-order-v446-paths"
+          if ! git diff --cached --quiet; then
+            git commit -m 'Install 4.4.6 newest-first return history and scan-time operational lists'
+            git push origin HEAD:main
+          fi
+          echo "Installed commit: $(git rev-parse HEAD)"
+      - name: Request Pages publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/${{ github.repository }}/pages/builds" --jq '.status'
