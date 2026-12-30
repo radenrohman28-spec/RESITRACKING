@@ -1,0 +1,77 @@
+name: Install ResiTrack 4.4.5 return courier handoffs and remove API checks
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/install-courier-v445.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency:
+  group: resitracking-cloud-deploy
+  cancel-in-progress: false
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download tested named-handoff release
+        env:
+          ARCHIVE_URL: 'https://storage.googleapis.com/chatnow-production-workspace/chat-artifacts/ywDcEaECbjY3t7Oi4zbNBgyAdQ23/01A288A9-3372-71CF-B415-2BC29ADF11EA/01A2C7CF-F589-705A-BC6E-79FE9428CC4B/resitracking.zip?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=1020368118318-compute%40developer.gserviceaccount.com%2F20261230%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Date=20261230T164421Z&X-Goog-Expires=3600&X-Goog-SignedHeaders=host&X-Goog-Signature=2d02f1c9bda6bf6126e09ae506844796863d3e022030297f22e625d41a3d3a55544fcde3d13b2065da5a2ae650b2eb6b267b30038a021eabe820ccd40423922da86eb8d38798b49060660377917b51fd0f52c9819668e113b2ec95d77bcc3443238cf7d4b429c9deb9e637a01f7ea123585270deb1e959e821fdc181edeebacf875d232ab885c04cbf87148e85dc7b2f61f3cd71d8cfc11eb27b00251e44d6483163e7e0464f27e3407f2a7ca8d04be994198cd62ec2a9074bdcfcc021b17282be05629fc95af78487a950ee470c28255074a6f46f69c7b33b743a4648d1e6f1a63b2d2976b1386887466c4eaf5fdc02167a9de13f3d92e43a38fc540505c130'
+        run: |
+          set -eu
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 "$ARCHIVE_URL" -o "$RUNNER_TEMP/courier-v445.zip"
+      - name: Verify reviewed entry and all declared release files
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+          from hashlib import sha256
+          import os,json,subprocess
+          expected_manifest='b02eb8c04bf2262670096651875c1f0c7997ef580413171fa11b572784afc6af'
+          expected_entry='1bc247141466319889a3d4b499ad3afdabe03813a386a1e16cf082de830b308e'
+          previous=subprocess.check_output(['git','hash-object','index.html'],text=True).strip()
+          if previous!='ebf8183b3c60cd1c5b012084806accc7320da3b9' and sha256(Path('index.html').read_bytes()).hexdigest()!=expected_entry:
+              raise SystemExit('Application changed since review; refusing to overwrite another update.')
+          with ZipFile(Path(os.environ['RUNNER_TEMP'])/'courier-v445.zip') as z:
+              manifests=[n for n in z.namelist() if PurePosixPath(n).name=='patch-445-manifest.json']
+              if len(manifests)!=1: raise SystemExit('Unexpected archive layout')
+              raw=z.read(manifests[0])
+              if sha256(raw).hexdigest()!=expected_manifest: raise SystemExit('Manifest checksum mismatch')
+              manifest=json.loads(raw)
+              if manifest.get('version')!='4.4.5' or len(manifest.get('files',{}))!=24: raise SystemExit('Unexpected patch contents')
+              prefix=manifests[0][:-len('patch-445-manifest.json')]
+              files={}
+              for name,digest in manifest['files'].items():
+                  p=PurePosixPath(name)
+                  if p.is_absolute() or '..' in p.parts or not p.parts: raise SystemExit('Unsafe path')
+                  if name not in ['index.html','RETURN-COURIER-V4.4.5.md','ACTIVATE-BINDERBYTE.md'] and p.parts[0] not in ['assets','app-source','verification','supabase']: raise SystemExit('Unexpected path')
+                  data=z.read(prefix+name)
+                  if sha256(data).hexdigest()!=digest: raise SystemExit('Checksum mismatch: '+name)
+                  files[name]=data
+              if sha256(files['index.html']).hexdigest()!=expected_entry: raise SystemExit('Entry mismatch')
+              files['patch-445-manifest.json']=raw
+              for name,data in files.items():
+                  p=Path(name);p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(data)
+                  print('Verified:',name,len(data),'bytes')
+          Path('.nojekyll').touch()
+          Path(os.environ['RUNNER_TEMP'],'courier-v445-paths').write_text('\n'.join([*files,'.nojekyll'])+'\n')
+          PY
+      - name: Install web release and disabled-backend source only; no SQL or remote backend changes
+        run: |
+          set -eu
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add --pathspec-from-file="$RUNNER_TEMP/courier-v445-paths"
+          if ! git diff --cached --quiet; then
+            git commit -m 'Install 4.4.5 named return handoffs, courier-scoped sharing and no automatic tracking API calls'
+            git push origin HEAD:main
+          fi
+          echo "Installed commit: $(git rev-parse HEAD)"
+      - name: Request Pages publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/${{ github.repository }}/pages/builds" --jq '.status'
