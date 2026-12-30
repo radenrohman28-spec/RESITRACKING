@@ -1,0 +1,16 @@
+{
+  "version": "4.4.2",
+  "files": {
+    "MOBILE-CAMERA-V4.4.2.md": "338dbee4cfa3a7be5c9d63c9bba176613597f741c8ba36e438c751c28cc27404",
+    "app-source/App.jsx": "53e3d09759593205a57a6ec9fd6c55fdebe9e04084617d03a9af458d130054bd",
+    "app-source/CameraScanner.jsx": "87d0c453a67e9f34820c09914a46230962f9b8057b3e743b45f0e1f6c26769ca",
+    "app-source/CloudUI.jsx": "1cfc6aab691ea650b13f3125d62019e4370329453a94d7d30bc4451f827cf790",
+    "app-source/camera.js": "db7a0c9d7b8ff69507089cb49efdfe67ce661457b64a3dd97ff79771e1ceb6af",
+    "app-source/scanAudio.js": "cfff93e2c9c4687af886d90e43cbb2109c9f35ac65c98640105c0247e9a89f76",
+    "assets/index-CD-ykOGJ.js": "14f819829ca22f788ad046418a69396bb97886ce7b1be4e1ad8777f9d03fac2a",
+    "assets/index-CoKDUPFq.css": "d83049fdef8b75ecd9e27fe23e95b1d6e61551e2f036f7782fec7fc39acace66",
+    "index.html": "6aaf5e86dcb848013a0459f5b3829ddb74779834471e1b8aa4f56dd8de069ce4",
+    "verification/mobile442-mobile442.txt": "f34e5f322fbe35a2cfe45fb77ee4cf020d98a1abd898b79a229476a81b1c8d68",
+    "verification/resitracking-mobile442.test.mjs": "de5b311648f31f03144eb2b60c4f77fb4431befc107cbaa48340cb08c3d21da7"
+  }
+}

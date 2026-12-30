@@ -1,0 +1,7 @@
+PASS native mobile camera opens without decoder CDN, rear camera only/no microphone, inline muted preview, real decoded callback, stream/video cleanup
+PASS denied permission does not retry or bypass consent; unavailable rear and explicit camera picker handled
+PASS closing during permission or pending video playback returns promptly and stops late streams, without opening a stale camera
+PASS quick close/reopen ownership preserved; compatibility override and barcode-format capability fallback work
+PASS synchronous gesture audio resume, one silent iOS prime (no success beep), interrupted-context recovery, distinct saved/duplicate tones and safe context recreation
+PASS Scan-tab gesture opens camera, permission dialog is not treated as ready-camera backgrounding, compatible fallback and unchanged reference layout/hidden audio controls
+v4.4.2 tests are simulations only: real Android/iPhone permission, native barcode decoding, Safari/CDN behavior and speaker output still require device testing. No backend/auth/database changes made.
